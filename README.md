@@ -8,6 +8,18 @@ DataPilot flips this dynamic: upload any `.csv`, `.xlsx`, or `.xls` tabular data
 
 ---
 
+## Why DataPilot Is Different
+
+| Capability | Generic "Chat with CSV" Tools | DataPilot |
+|---|---|---|
+| **Cold-start workflow** | Blank chat box — you must know what to ask | Autonomous 6-sweep scan surfaces what matters first |
+| **Statistical math** | LLM writes ad-hoc code or guesses numbers | 100% computed in Python (`pandas`/`numpy`) with Fisher $z$ & BH FDR |
+| **Hallucination control** | Unconstrained LLM narrative | Strict Candidate-ID validation + deterministic back-fill |
+| **Trust & auditability** | Single opaque paragraph | Side-by-side **Interpreted by AI** vs. **Calculated by DataPilot**, `rank_reason`, and raw JSON |
+| **Actionability** | Static summary | Interactive **Investigate this finding** multi-turn agent, **Useful / Not useful** ranking bias, `.md` & **Print / PDF** export |
+
+---
+
 ## Architecture & Workflow
 
 ```mermaid
@@ -59,8 +71,8 @@ A foundational design principle of DataPilot is that **the AI does not calculate
 ### 3. Editorial Analytical UI (`frontend/`)
 - Built with **React 19**, **TypeScript**, **Vite 8**, and **Tailwind CSS**.
 - **Precision Editorial Instrument** visual system: warm paper canvas (`#f6f4ef`), crisp white sheets (`#ffffff`), `#e2ddd3` hairline rules, signal cobalt (`#0b5fff`), teal (`#0f766e`), and amber (`#b45309`) accents, paired with `Space Grotesk`, `Plus Jakarta Sans`, and `JetBrains Mono` (`tabular-nums`).
-- **3-step Workflow Header** (`01 Upload › 02 Inspect › 03 Discover`), 2-column CSV/Excel dropzone with 1-click **"Load sample dataset"**, hairline dataset overview with **Inspect schema** & **Preview rows** drawers, segmented depth selector (`5, 8, 10, 12, 15`, defaulting to `8`), real-time SSE discovery progress, executive summary block, inline report depth re-run, and **Export `.md`** discovery report download.
-- **Two-column Trust Split** inside each `DiscoveryCard`: **Interpreted by AI** (+ Analytical Caution) side-by-side with **Calculated by DataPilot**, deterministic SVG charts (`scatter`, `bar`, `line`), and an expandable Technical Evidence / Raw JSON drawer.
+- **3-step Workflow Header** (`01 Upload › 02 Inspect › 03 Discover`), 2-column CSV/Excel dropzone with 1-click **"Load sample dataset"**, hairline dataset overview with **Inspect schema** & **Preview rows** drawers, segmented depth selector (`5, 8, 10, 12, 15`, defaulting to `8`), real-time SSE discovery progress (`stage` + immediate `partial` findings + `"Using cached results"` badge), executive summary block, inline report depth re-run, **Export `.md`**, and **Print / PDF** report export.
+- **Two-column Trust Split & Interactive Follow-Up** inside each `DiscoveryCard`: **Interpreted by AI** (+ Analytical Caution) side-by-side with **Calculated by DataPilot**, deterministic SVG charts (`scatter`, `bar`, `line`), **Useful / Not useful** feedback buttons (persisted locally + synced to backend to bias future ranking), an expandable Technical Evidence / Raw JSON drawer, and a multi-turn **Investigate this finding** agent panel.
 
 ### 4. Privacy & Persistence
 - **Disk-backed `DatasetStore`**: Uploaded datasets are cached in memory and persisted as `{uuid}.meta.json` + `{uuid}.pkl` under `DATASET_STORAGE_DIR` (`backend/.data/datasets`) with strict UUID validation so uploads survive process restarts (`uvicorn --reload` or mounted disks).
@@ -96,11 +108,12 @@ data-pilot/
 │   │   │   ├── discovery_engine.py # 6 sweeps, BH FDR, normalization, LLM synthesis
 │   │   │   ├── ai_agent.py      # Agent orchestration & multi-turn execution
 │   │   │   ├── dataset_store.py # Disk-backed dataset store with in-memory cache
+│   │   │   ├── feedback_store.py # Persistent Useful/Not useful finding feedback store
 │   │   │   └── providers/       # Gemini and OpenAI-compatible Gemma providers
 │   │   ├── tools/               # Modular analytical tools
 │   │   ├── config.py            # Pydantic Settings & environment variables
 │   │   └── main.py              # FastAPI app initialization & CORS middleware
-│   ├── tests/                   # 63 pytest unit & integration tests
+│   ├── tests/                   # 65 pytest unit & integration tests
 │   └── requirements.txt
 ├── frontend/
 │   ├── src/
@@ -129,7 +142,8 @@ data-pilot/
 
 ### Questionless Discovery & Agent Tools
 - **`POST /api/v1/discovery`** (and `POST /api/v1/datasets/{dataset_id}/discovery`): Runs the 6-category discovery pipeline and returns `DiscoveryResponse` (`executive_summary`, `summary`, `findings` with `rank_reason` and `visualization`).
-- **`POST /api/v1/discovery/stream`**: Streams real-time `stage` progress events (`structure`, `correlations`, `groups`, `time`, `interactions`, `quality`, `synthesis`) followed by the final `complete` `DiscoveryResponse` payload via Server-Sent Events (SSE).
+- **`POST /api/v1/discovery/stream`**: Streams real-time `stage` progress events (`structure`, `correlations`, `groups`, `time`, `interactions`, `quality`, `synthesis`), immediate `partial` deterministic findings, and the final `complete` `DiscoveryResponse` payload via Server-Sent Events (SSE).
+- **`POST /api/v1/findings/feedback`** & **`GET /api/v1/findings/feedback`**: Records `up`/`down`/`clear` feedback for a finding signature to gently bias future ranking (`[-5.0, +5.0]`).
 - **`POST /api/v1/datasets/{dataset_id}/chat`**, **`POST /api/v1/datasets/{dataset_id}/investigate`**, **`POST /api/v1/datasets/{dataset_id}/tools/execute`**, **`GET /api/v1/tools`**.
 
 ---
@@ -166,7 +180,7 @@ Open `http://localhost:5173`. Vite proxies `/api` and `/health` requests to `htt
 ## Testing & Verification
 
 ```powershell
-# Backend tests (63 tests):
+# Backend tests (65 tests):
 backend\venv\Scripts\python.exe -m pytest backend/tests -v
 
 # Discovery benchmark (from sample_data/):

@@ -581,6 +581,34 @@ def test_executive_summary_and_response_cache(discovery_df):
     assert r2.findings == r1.findings
 
 
+# 23. Test Feedback Store Persistence & Gentle Ranking Bias
+def test_feedback_store_persistence_and_ranking_bias(tmp_path):
+    from app.services.feedback_store import FeedbackStore
+
+    fb_path = tmp_path / "feedback.json"
+    store1 = FeedbackStore(storage_path=fb_path)
+    store1.record_vote("group_difference", ["region", "sales"], "up")
+    store1.record_vote("group_difference", ["region", "sales"], "up")
+    store1.record_vote("correlation", ["a", "b"], "down")
+
+    # Reload from disk
+    store2 = FeedbackStore(storage_path=fb_path)
+    assert store2.get_bias("group_difference", ["sales", "region"]) == 5.0
+    assert store2.get_bias("correlation", ["a", "b"]) == -2.5
+
+    engine = DiscoveryEngine(feedback=store2)
+    candidates = [
+        {"id": "top_corr", "type": "correlation", "columns": ["x", "y"], "discovery_score": 70.0},
+        {"id": "top_grp", "type": "group_difference", "columns": ["cat", "val"], "discovery_score": 65.0},
+        {"id": "corr_down", "type": "correlation", "columns": ["a", "b"], "discovery_score": 52.0},
+        {"id": "grp_up", "type": "group_difference", "columns": ["region", "sales"], "discovery_score": 50.0},
+    ]
+    ranked = engine._rank_candidates(candidates)
+    ranked_ids = [c["id"] for c in ranked]
+    assert ranked_ids.index("grp_up") < ranked_ids.index("corr_down")
+
+
+
 
 
 

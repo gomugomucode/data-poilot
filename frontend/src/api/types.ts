@@ -92,6 +92,13 @@ export interface ChatResponse {
   suggested_charts: Record<string, any>[];
 }
 
+export interface FindingFeedbackResponse {
+  signature: string;
+  up: number;
+  down: number;
+  bias: number;
+}
+
 export interface DiscoveryRequest {
   dataset_id: string;
   max_findings?: number;

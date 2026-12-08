@@ -12,10 +12,47 @@ import {
   Sparkles,
   Send,
   Wrench,
+  ThumbsUp,
+  ThumbsDown,
+  RefreshCw,
 } from 'lucide-react';
 import type { ChatResponse, DiscoveryFinding } from '../api/types';
-import { investigateFinding } from '../api/discovery';
+import { investigateFinding, submitFindingFeedback } from '../api/discovery';
 import { DiscoveryChart } from './DiscoveryChart';
+
+const FEEDBACK_STORAGE_KEY = 'datapilot_finding_feedback_v1';
+
+function readStoredVote(signature: string): 'up' | 'down' | null {
+  try {
+    const raw = localStorage.getItem(FEEDBACK_STORAGE_KEY);
+    if (!raw) return null;
+    const map = JSON.parse(raw);
+    return map[signature] === 'up' || map[signature] === 'down' ? map[signature] : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeStoredVote(signature: string, vote: 'up' | 'down' | null) {
+  try {
+    const raw = localStorage.getItem(FEEDBACK_STORAGE_KEY);
+    const map = raw ? JSON.parse(raw) : {};
+    if (vote === null) {
+      delete map[signature];
+    } else {
+      map[signature] = vote;
+    }
+    localStorage.setItem(FEEDBACK_STORAGE_KEY, JSON.stringify(map));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+interface InvestigateEntry {
+  question: string;
+  response?: ChatResponse;
+  error?: string;
+}
 
 interface DiscoveryCardProps {
   finding: DiscoveryFinding;
@@ -35,8 +72,7 @@ export const DiscoveryCard: React.FC<DiscoveryCardProps> = ({
   const [isInvestigateOpen, setIsInvestigateOpen] = useState(false);
   const [investigatePrompt, setInvestigatePrompt] = useState('');
   const [isInvestigating, setIsInvestigating] = useState(false);
-  const [investigateResult, setInvestigateResult] = useState<ChatResponse | null>(null);
-  const [investigateError, setInvestigateError] = useState<string | null>(null);
+  const [investigateHistory, setInvestigateHistory] = useState<InvestigateEntry[]>([]);
 
   const {
     id,
@@ -51,6 +87,9 @@ export const DiscoveryCard: React.FC<DiscoveryCardProps> = ({
     discovery_score,
     rank_reason,
   } = finding;
+
+  const feedbackSignature = `${type}::${[...(columns || [])].sort().join('|')}`;
+  const [vote, setVote] = useState<'up' | 'down' | null>(() => readStoredVote(feedbackSignature));
 
   const getTypeBadge = (cat: string) => {
     switch (cat) {
@@ -154,17 +193,28 @@ export const DiscoveryCard: React.FC<DiscoveryCardProps> = ({
 
   const defaultFollowupQuestion = `Investigate "${title}" (${pythonEvidenceText}) on columns ${(columns || []).join(', ')}. What deeper subgroup breakdown, distribution statistics, or potential confounders stand out?`;
 
+  const quickChips = [
+    `Compare subgroup averages across ${(columns || []).join(' and ')}`,
+    `Check outliers and distribution stats for ${(columns || [])[0] || 'key columns'}`,
+    `What practical next check should I run on "${title}"?`,
+  ];
+
   const runInvestigation = async (questionText: string) => {
-    if (!datasetId || !questionText.trim()) return;
+    const trimmed = questionText.trim();
+    if (!datasetId || !trimmed || isInvestigating) return;
     setIsInvestigating(true);
-    setInvestigateError(null);
     try {
-      const res = await investigateFinding(datasetId, questionText.trim());
-      setInvestigateResult(res);
+      const res = await investigateFinding(datasetId, trimmed);
+      setInvestigateHistory((prev) => [...prev, { question: trimmed, response: res }]);
+      setInvestigatePrompt('');
     } catch (err: any) {
-      setInvestigateError(
-        err?.message || 'Unable to run follow-up investigation. Check API key or server status.'
-      );
+      setInvestigateHistory((prev) => [
+        ...prev,
+        {
+          question: trimmed,
+          error: err?.message || 'Unable to run follow-up investigation. Check API key or server status.',
+        },
+      ]);
     } finally {
       setIsInvestigating(false);
     }
@@ -173,12 +223,25 @@ export const DiscoveryCard: React.FC<DiscoveryCardProps> = ({
   const handleToggleInvestigate = () => {
     const next = !isInvestigateOpen;
     setIsInvestigateOpen(next);
-    if (next && !investigatePrompt) {
-      setInvestigatePrompt(defaultFollowupQuestion);
-      if (!investigateResult && !isInvestigating && datasetId) {
-        void runInvestigation(defaultFollowupQuestion);
-      }
+    if (next && investigateHistory.length === 0 && !isInvestigating && datasetId) {
+      void runInvestigation(defaultFollowupQuestion);
     }
+  };
+
+  const handleVote = (nextVote: 'up' | 'down') => {
+    const prevVote = vote;
+    const resolved = prevVote === nextVote ? null : nextVote;
+    setVote(resolved);
+    writeStoredVote(feedbackSignature, resolved);
+    void submitFindingFeedback({
+      finding_id: id,
+      finding_type: type,
+      columns: columns || [],
+      vote: resolved ?? 'clear',
+      previous_vote: prevVote,
+    }).catch(() => {
+      // keep local preference even if offline
+    });
   };
 
   return (
@@ -505,24 +568,57 @@ export const DiscoveryCard: React.FC<DiscoveryCardProps> = ({
         </div>
       </div>
 
-      {/* Action Footer: Technical Evidence & Investigate Further */}
+      {/* Action Footer: Technical Evidence, Feedback & Investigate Further */}
       <div className="no-print pt-3 border-t border-[var(--border)] mt-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <button
-            type="button"
-            onClick={() => setIsEvidenceExpanded(!isEvidenceExpanded)}
-            aria-expanded={isEvidenceExpanded}
-            className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--text-muted)] hover:text-[var(--text)] transition-colors cursor-pointer py-0.5"
-          >
-            {isEvidenceExpanded ? (
-              <ChevronUp className="h-3.5 w-3.5" />
-            ) : (
-              <ChevronDown className="h-3.5 w-3.5" />
-            )}
-            <span>
-              {isEvidenceExpanded ? 'Hide technical evidence' : 'Inspect technical evidence'}
-            </span>
-          </button>
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setIsEvidenceExpanded(!isEvidenceExpanded)}
+              aria-expanded={isEvidenceExpanded}
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--text-muted)] hover:text-[var(--text)] transition-colors cursor-pointer py-0.5"
+            >
+              {isEvidenceExpanded ? (
+                <ChevronUp className="h-3.5 w-3.5" />
+              ) : (
+                <ChevronDown className="h-3.5 w-3.5" />
+              )}
+              <span>
+                {isEvidenceExpanded ? 'Hide technical evidence' : 'Inspect technical evidence'}
+              </span>
+            </button>
+
+            {/* Useful / Not useful feedback */}
+            <div className="inline-flex items-center gap-1 border-l border-[var(--border)] pl-3">
+              <button
+                type="button"
+                onClick={() => handleVote('up')}
+                aria-pressed={vote === 'up'}
+                title="Mark finding as useful"
+                className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium border transition-colors cursor-pointer ${
+                  vote === 'up'
+                    ? 'bg-teal-50 border-teal-200 text-[var(--signal-teal)]'
+                    : 'border-transparent text-[var(--text-muted)] hover:text-[var(--text)] hover:bg-[var(--bg)]'
+                }`}
+              >
+                <ThumbsUp className="h-3 w-3" />
+                <span className="hidden sm:inline">Useful</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleVote('down')}
+                aria-pressed={vote === 'down'}
+                title="Mark finding as not useful"
+                className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium border transition-colors cursor-pointer ${
+                  vote === 'down'
+                    ? 'bg-rose-50 border-rose-200 text-[var(--signal-rose)]'
+                    : 'border-transparent text-[var(--text-muted)] hover:text-[var(--text)] hover:bg-[var(--bg)]'
+                }`}
+              >
+                <ThumbsDown className="h-3 w-3" />
+              </button>
+            </div>
+          </div>
 
           {datasetId && (
             <button
@@ -538,7 +634,81 @@ export const DiscoveryCard: React.FC<DiscoveryCardProps> = ({
         </div>
 
         {isInvestigateOpen && datasetId && (
-          <div className="mt-3 rounded-xl border border-brand-200 bg-[var(--accent-soft)]/35 p-3.5 text-xs space-y-3">
+          <div className="mt-3 rounded-xl border border-brand-200 bg-[var(--accent-soft)]/30 p-3.5 text-xs space-y-3">
+            {/* Multi-turn conversation thread */}
+            {investigateHistory.map((entry, hIdx) => (
+              <div key={hIdx} className="space-y-2">
+                <div className="text-[11px] font-medium text-[var(--text-muted)] bg-[var(--surface)]/75 border border-[var(--border)] rounded-lg px-3 py-1.5">
+                  <span className="font-mono uppercase text-[9px] text-[var(--accent)] mr-1.5">
+                    Question:
+                  </span>
+                  {entry.question}
+                </div>
+
+                {entry.error && (
+                  <div role="alert" className="flex items-center justify-between gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-[11px] text-rose-800">
+                    <span>{entry.error}</span>
+                    <button
+                      type="button"
+                      onClick={() => void runInvestigation(entry.question)}
+                      className="inline-flex items-center gap-1 font-semibold underline cursor-pointer shrink-0"
+                    >
+                      <RefreshCw className="h-3 w-3" />
+                      Retry
+                    </button>
+                  </div>
+                )}
+
+                {entry.response && (
+                  <div className="space-y-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] p-3">
+                    {entry.response.tool_trace && entry.response.tool_trace.length > 0 && (
+                      <div className="flex flex-wrap items-center gap-1.5 pb-2 border-b border-[var(--border)]">
+                        <span className="inline-flex items-center gap-1 text-[10px] font-mono uppercase tracking-wider text-[var(--text-muted)]">
+                          <Wrench className="h-3 w-3" />
+                          Tools run:
+                        </span>
+                        {entry.response.tool_trace.map((t, idx) => (
+                          <span
+                            key={`${t.tool_name}-${idx}`}
+                            className="rounded bg-[var(--bg)] border border-[var(--border)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--text)]"
+                          >
+                            {t.tool_name}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                    <p className="text-xs text-[var(--text)] leading-relaxed whitespace-pre-line">
+                      {entry.response.answer}
+                    </p>
+                  </div>
+                )}
+              </div>
+            ))}
+
+            {isInvestigating && (
+              <div className="flex items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-[11px] font-mono text-[var(--text-muted)]">
+                <span className="h-3 w-3 border-2 border-[var(--accent)] border-t-transparent rounded-full animate-spin" />
+                <span>Running Python analytical tools on this finding…</span>
+              </div>
+            )}
+
+            {/* Quick follow-up chips */}
+            {!isInvestigating && (
+              <div className="flex flex-wrap gap-1.5">
+                {quickChips.map((chip) => (
+                  <button
+                    key={chip}
+                    type="button"
+                    onClick={() => void runInvestigation(chip)}
+                    className="rounded-md border border-[var(--border)] bg-[var(--surface)] px-2 py-1 text-[11px] text-[var(--text-muted)] hover:text-[var(--text)] hover:border-[var(--border-strong)] transition-colors cursor-pointer"
+                  >
+                    {chip}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {/* Follow-up input */}
             <form
               onSubmit={(e) => {
                 e.preventDefault();
@@ -553,9 +723,10 @@ export const DiscoveryCard: React.FC<DiscoveryCardProps> = ({
                 id={`investigate-${id}`}
                 type="text"
                 value={investigatePrompt}
+                placeholder="Ask a follow-up question about this finding…"
                 onChange={(e) => setInvestigatePrompt(e.target.value)}
                 disabled={isInvestigating}
-                className="flex-1 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-xs text-[var(--text)]"
+                className="flex-1 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-xs text-[var(--text)] placeholder:text-[var(--text-muted)]"
               />
               <button
                 type="submit"
@@ -563,45 +734,9 @@ export const DiscoveryCard: React.FC<DiscoveryCardProps> = ({
                 className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-[var(--accent)] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#0748cc] disabled:opacity-50 cursor-pointer shrink-0"
               >
                 <Send className="h-3 w-3" />
-                <span>{isInvestigating ? 'Analyzing…' : 'Ask agent'}</span>
+                <span>{isInvestigating ? 'Analyzing…' : 'Ask follow-up'}</span>
               </button>
             </form>
-
-            {isInvestigating && !investigateResult && (
-              <p className="text-[11px] font-mono text-[var(--text-muted)] animate-pulse">
-                Running Python analytical tools on this finding…
-              </p>
-            )}
-
-            {investigateError && (
-              <div role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-[11px] text-rose-800">
-                {investigateError}
-              </div>
-            )}
-
-            {investigateResult && (
-              <div className="space-y-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] p-3">
-                {investigateResult.tool_trace && investigateResult.tool_trace.length > 0 && (
-                  <div className="flex flex-wrap items-center gap-1.5 pb-2 border-b border-[var(--border)]">
-                    <span className="inline-flex items-center gap-1 text-[10px] font-mono uppercase tracking-wider text-[var(--text-muted)]">
-                      <Wrench className="h-3 w-3" />
-                      Tools run:
-                    </span>
-                    {investigateResult.tool_trace.map((t, idx) => (
-                      <span
-                        key={`${t.tool_name}-${idx}`}
-                        className="rounded bg-[var(--bg)] border border-[var(--border)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--text)]"
-                      >
-                        {t.tool_name}
-                      </span>
-                    ))}
-                  </div>
-                )}
-                <p className="text-xs text-[var(--text)] leading-relaxed whitespace-pre-line">
-                  {investigateResult.answer}
-                </p>
-              </div>
-            )}
           </div>
         )}
 

@@ -208,6 +208,47 @@ def test_discovery_stream_sse_endpoint():
     assert '"cached": true' in res_cached.text
 
 
+def test_finding_feedback_api_endpoint():
+    from app.services.feedback_store import feedback_store
+
+    feedback_store.clear()
+    try:
+        res = client.post(
+            "/api/v1/findings/feedback",
+            json={
+                "finding_id": "corr_001",
+                "finding_type": "correlation",
+                "columns": ["age", "spend"],
+                "vote": "up",
+            },
+        )
+        assert res.status_code == 200
+        data = res.json()
+        assert data["up"] == 1
+        assert data["down"] == 0
+        assert data["bias"] > 0
+
+        list_res = client.get("/api/v1/findings/feedback")
+        assert list_res.status_code == 200
+        assert data["signature"] in list_res.json()["feedback"]
+
+        clear_res = client.post(
+            "/api/v1/findings/feedback",
+            json={
+                "finding_id": "corr_001",
+                "finding_type": "correlation",
+                "columns": ["age", "spend"],
+                "vote": "clear",
+                "previous_vote": "up",
+            },
+        )
+        assert clear_res.status_code == 200
+        assert clear_res.json()["up"] == 0
+    finally:
+        feedback_store.clear()
+
+
+
 
 
 

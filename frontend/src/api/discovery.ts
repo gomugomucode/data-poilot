@@ -1,5 +1,5 @@
 import { API_BASE_URL, ApiError, request } from './client';
-import type { ChatResponse, DiscoveryResponse, HealthResponse } from './types';
+import type { ChatResponse, DiscoveryResponse, FindingFeedbackResponse, HealthResponse } from './types';
 
 export async function discoverPatterns(
   datasetId: string,
@@ -109,6 +109,22 @@ export async function investigateFinding(
   return request<ChatResponse>(`/api/v1/datasets/${encodeURIComponent(datasetId)}/chat`, {
     method: 'POST',
     body: JSON.stringify({ question }),
+  });
+}
+
+export async function submitFindingFeedback(payload: {
+  finding_id: string;
+  finding_type: string;
+  columns: string[];
+  vote: 'up' | 'down' | 'clear';
+  previous_vote?: 'up' | 'down' | null;
+}): Promise<FindingFeedbackResponse> {
+  return request<FindingFeedbackResponse>('/api/v1/findings/feedback', {
+    method: 'POST',
+    body: JSON.stringify({
+      ...payload,
+      previous_vote: payload.previous_vote ?? undefined,
+    }),
   });
 }
 

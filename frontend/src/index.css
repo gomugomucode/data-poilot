@@ -57,6 +57,13 @@
   }
 
   @media print {
+    @page {
+      margin: 14mm;
+    }
+    * {
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
+    }
     body {
       background: #ffffff !important;
       color: #15171a !important;
@@ -64,10 +71,17 @@
     .no-print {
       display: none !important;
     }
-    article {
+    article, section, svg {
       break-inside: avoid;
+      page-break-inside: avoid;
+    }
+    article {
       box-shadow: none !important;
       border-color: #d4cfc4 !important;
+    }
+    svg {
+      max-width: 100% !important;
+      height: auto !important;
     }
   }
 
