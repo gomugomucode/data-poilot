@@ -128,8 +128,9 @@ export async function submitFindingFeedback(payload: {
   });
 }
 
-export async function checkHealth(): Promise<HealthResponse> {
+export async function checkHealth(signal?: AbortSignal): Promise<HealthResponse> {
   return request<HealthResponse>('/health', {
     method: 'GET',
+    signal,
   });
 }

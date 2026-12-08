@@ -7,6 +7,8 @@ export type WorkflowPhase = 'upload' | 'inspect' | 'discover';
 interface HeaderProps {
   health: HealthResponse | null;
   healthLoading: boolean;
+  healthWaking?: boolean;
+  onRetryHealth?: () => void;
   onReset?: () => void;
   hasActiveDataset: boolean;
   phase?: WorkflowPhase;
@@ -21,6 +23,8 @@ const STEPS: { id: WorkflowPhase; num: string; label: string }[] = [
 export const Header: React.FC<HeaderProps> = ({
   health,
   healthLoading,
+  healthWaking = false,
+  onRetryHealth,
   onReset,
   hasActiveDataset,
   phase = 'upload',
@@ -120,33 +124,49 @@ export const Header: React.FC<HeaderProps> = ({
           )}
 
           {/* Backend Status indicator */}
-          <div
-            className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1 text-[11px]"
-            title={
-              health?.gemini_model
-                ? `Engine: ${health.gemini_model} (${
-                    health.gemini_key_configured ? 'AI synthesis active' : 'Deterministic fallback'
-                  })`
-                : 'Backend API Status'
-            }
-          >
-            {healthLoading ? (
-              <>
-                <span className="h-1.5 w-1.5 rounded-full bg-zinc-400 animate-pulse" />
-                <span className="text-[var(--text-muted)]">Connecting</span>
-              </>
-            ) : isHealthy ? (
-              <>
-                <span className="h-2 w-2 rounded-full bg-emerald-600" />
-                <span className="font-medium text-[var(--text)]">Engine ready</span>
-              </>
-            ) : (
-              <>
-                <span className="h-2 w-2 rounded-full bg-amber-600" />
-                <span className="font-medium text-amber-800">Offline</span>
-              </>
-            )}
-          </div>
+          {healthLoading ? (
+            <div
+              className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1 text-[11px]"
+              title={
+                healthWaking
+                  ? 'Waking backend service from sleep (Render free tier can take ~45–60s)'
+                  : 'Checking backend API status'
+              }
+            >
+              <span
+                className={`h-1.5 w-1.5 rounded-full animate-pulse ${
+                  healthWaking ? 'bg-amber-500' : 'bg-zinc-400'
+                }`}
+              />
+              <span className={healthWaking ? 'font-medium text-amber-800' : 'text-[var(--text-muted)]'}>
+                {healthWaking ? 'Waking backend…' : 'Connecting'}
+              </span>
+            </div>
+          ) : isHealthy ? (
+            <div
+              className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1 text-[11px]"
+              title={
+                health?.gemini_model
+                  ? `Engine: ${health.gemini_model} (${
+                      health.gemini_key_configured ? 'AI synthesis active' : 'Deterministic fallback'
+                    })`
+                  : 'Backend API Ready'
+              }
+            >
+              <span className="h-2 w-2 rounded-full bg-emerald-600" />
+              <span className="font-medium text-[var(--text)]">Engine ready</span>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={onRetryHealth}
+              className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-[var(--signal-amber-soft)] px-2.5 py-1 text-[11px] font-medium text-amber-900 hover:bg-amber-100/70 transition-colors cursor-pointer"
+              title="Backend did not respond yet — click to retry connection"
+            >
+              <span className="h-2 w-2 rounded-full bg-amber-600" />
+              <span>Offline · Retry</span>
+            </button>
+          )}
         </div>
       </div>
     </header>

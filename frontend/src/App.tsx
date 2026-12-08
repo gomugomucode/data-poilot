@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { Header, type WorkflowPhase } from './components/Header';
 import { UploadZone } from './components/UploadZone';
 import { DatasetOverview } from './components/DatasetOverview';
@@ -23,6 +23,8 @@ export function App() {
   const [step, setStep] = useState<AppStep>('idle');
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [healthLoading, setHealthLoading] = useState(true);
+  const [healthWaking, setHealthWaking] = useState(false);
+  const [healthAttemptKey, setHealthAttemptKey] = useState(0);
 
   // Active dataset state
   const [dataset, setDataset] = useState<DatasetSummary | null>(null);
@@ -40,27 +42,60 @@ export function App() {
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [generalError, setGeneralError] = useState<string | null>(null);
 
-  // Check backend health on initial load
+  const retryHealth = useCallback(() => {
+    setHealthLoading(true);
+    setHealthWaking(false);
+    setHealthAttemptKey((k) => k + 1);
+  }, []);
+
+  // Check backend health with automatic retries to survive Render free-tier cold starts (~45-65s)
   useEffect(() => {
-    let isMounted = true;
-    checkHealth()
-      .then((data) => {
-        if (isMounted) {
-          setHealth(data);
-          setHealthLoading(false);
+    let cancelled = false;
+    let activeController: AbortController | null = null;
+    const wakeTimer = window.setTimeout(() => {
+      if (!cancelled) setHealthWaking(true);
+    }, 3500);
+
+    const probeWithRetries = async () => {
+      const maxAttempts = 5;
+      for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+        if (cancelled) return;
+        const controller = new AbortController();
+        activeController = controller;
+        const timeoutId = window.setTimeout(() => controller.abort(), 25000);
+        try {
+          const data = await checkHealth(controller.signal);
+          window.clearTimeout(timeoutId);
+          if (!cancelled) {
+            setHealth(data);
+            setHealthLoading(false);
+            setHealthWaking(false);
+          }
+          return;
+        } catch {
+          window.clearTimeout(timeoutId);
+          if (cancelled) return;
+          setHealthWaking(true);
+          if (attempt < maxAttempts) {
+            await new Promise((r) => window.setTimeout(r, 3000));
+          }
         }
-      })
-      .catch(() => {
-        if (isMounted) {
-          setHealth(null);
-          setHealthLoading(false);
-        }
-      });
+      }
+      if (!cancelled) {
+        setHealth(null);
+        setHealthLoading(false);
+        setHealthWaking(false);
+      }
+    };
+
+    void probeWithRetries();
 
     return () => {
-      isMounted = false;
+      cancelled = true;
+      window.clearTimeout(wakeTimer);
+      activeController?.abort();
     };
-  }, []);
+  }, [healthAttemptKey]);
 
   // Upload handler
   const handleUploadFile = async (file: File) => {
@@ -72,6 +107,7 @@ export function App() {
       const summary = await uploadDataset(file);
       setDataset(summary);
       setStep('ready');
+      if (!health) retryHealth();
 
       // Fetch profile asynchronously in background to enrich overview
       setIsLoadingProfile(true);
@@ -85,9 +121,13 @@ export function App() {
         });
     } catch (err: any) {
       setStep('idle');
+      const isNetworkOrColdStart =
+        err?.status === 0 || err?.status === 502 || err?.status === 503 || err?.status === 504;
       setUploadError(
-        err.message ||
-          'Failed to parse or upload the file. Please ensure it is a valid CSV or Excel spreadsheet.'
+        isNetworkOrColdStart
+          ? 'Unable to reach the DataPilot backend yet. If hosted on Render free tier, it may be waking from sleep (~45–60s) — please retry in a moment.'
+          : err.message ||
+              'Failed to parse or upload the file. Please ensure it is a valid CSV or Excel spreadsheet.'
       );
     }
   };
@@ -153,6 +193,8 @@ export function App() {
       <Header
         health={health}
         healthLoading={healthLoading}
+        healthWaking={healthWaking}
+        onRetryHealth={retryHealth}
         hasActiveDataset={!!dataset}
         onReset={handleReset}
         phase={workflowPhase}
