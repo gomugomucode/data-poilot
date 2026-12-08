@@ -534,6 +534,52 @@ def test_candidate_cache_reused_across_depths(discovery_df, monkeypatch):
     assert len(res10.findings) == 10
 
 
+# 21. Test Moderate Missingness (10-25%), Near-Duplicates, and Mixed Types
+def test_extended_data_quality_checks():
+    n = 30
+    base_price = np.linspace(100.0, 200.0, n)
+    df = pd.DataFrame({
+        "price": base_price,
+        "price_rounded": np.round(base_price, 1),  # near-duplicate (within <2%)
+        "scaled_revenue": base_price * 4.5,        # scaled relationship, NOT a near-duplicate
+        "mod_missing": [np.nan if i < 5 else float(i) for i in range(n)],  # 16.7% missing
+        "dirty_amount": ["N/A" if i in (2, 7, 15) else str(100 + i) for i in range(n)],  # 90% numeric, 3 dirty strings
+    })
+    summary = dataset_store.add_dataset(df, filename="dq_extended.csv")
+    engine = DiscoveryEngine()
+    res = engine.discover(summary.dataset_id, max_findings=15)
+
+    dq_findings = [f for f in res.findings if f.type == "data_quality"]
+    assert any("mod_missing" in f.columns and f.importance == "low" for f in dq_findings)
+    assert any(set(f.columns) == {"price", "price_rounded"} and f.metric.get("is_near_duplicate") for f in dq_findings)
+    assert not any(set(f.columns) == {"price", "scaled_revenue"} and f.metric.get("is_near_duplicate") for f in dq_findings)
+    assert any("dirty_amount" in f.columns and f.metric.get("non_numeric_count") == 3 for f in dq_findings)
+
+
+# 22. Test Executive Summary & Response Caching
+def test_executive_summary_and_response_cache(discovery_df):
+    summary = dataset_store.add_dataset(discovery_df, filename="sales.csv")
+
+    mock_provider = MagicMock(spec=BaseLLMProvider)
+    mock_provider.provider_name = "mock_gemini"
+    mock_provider.generate_text.return_value = json.dumps({
+        "executive_summary": "Customer age correlates strongly with purchases, while incomplete_data shows high missingness.",
+        "selected_findings": [],
+    })
+    mock_agent = MagicMock()
+    mock_agent.provider = mock_provider
+
+    engine = DiscoveryEngine(agent_service=mock_agent)
+    r1 = engine.discover(summary.dataset_id, max_findings=5)
+    r2 = engine.discover(summary.dataset_id, max_findings=5)
+
+    assert r1.executive_summary is not None
+    assert "Customer age correlates strongly" in r1.executive_summary
+    assert mock_provider.generate_text.call_count == 1
+    assert r2.findings == r1.findings
+
+
+
 
 
 

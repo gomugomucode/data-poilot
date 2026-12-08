@@ -184,6 +184,25 @@ def test_upload_exceeds_max_size_limit(monkeypatch):
     assert "limit" in res.json()["detail"].lower()
 
 
+def test_discovery_stream_sse_endpoint():
+    csv_content = b"region,units,sales\nNorth,10,100\nNorth,20,200\nNorth,30,300\nSouth,15,60\nSouth,25,100\nSouth,35,140\n"
+    up_res = client.post(
+        "/api/v1/datasets/upload",
+        files={"file": ("stream_test.csv", io.BytesIO(csv_content), "text/csv")},
+    )
+    assert up_res.status_code == 201
+    dataset_id = up_res.json()["dataset_id"]
+
+    res = client.post("/api/v1/discovery/stream", json={"dataset_id": dataset_id, "max_findings": 5})
+    assert res.status_code == 200
+    assert "text/event-stream" in res.headers["content-type"]
+    body = res.text
+    assert "event: stage" in body
+    assert "event: complete" in body
+    assert dataset_id in body
+
+
+
 
 
 
