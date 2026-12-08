@@ -212,6 +212,21 @@ export const DiscoveryCard: React.FC<DiscoveryCardProps> = ({
                   : '—'}
               </span>
             </div>
+            {metric.p_value_adjusted !== undefined && (
+              <div className="inline-flex items-center gap-1.5">
+                {Math.abs(Number(metric.p_value_adjusted) - Number(metric.p_value ?? 0)) >= 0.0001 && (
+                  <span className="font-mono text-[10px] text-[var(--text)] tabular-nums">
+                    q = {metric.p_value_adjusted}
+                  </span>
+                )}
+                <span
+                  className="inline-flex items-center rounded bg-teal-50 border border-teal-200 px-1.5 py-0.5 text-[10px] font-mono font-semibold text-[var(--signal-teal)]"
+                  title={`Benjamini-Hochberg FDR-adjusted p-value: ${metric.p_value_adjusted} (raw p: ${metric.p_value})`}
+                >
+                  FDR-adjusted
+                </span>
+              </div>
+            )}
           </>
         )}
 

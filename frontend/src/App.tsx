@@ -193,6 +193,7 @@ export function App() {
             <DiscoveryReportView
               report={discoveryReport}
               maxFindings={maxFindings}
+              isDiscovering={false}
               onMaxFindingsChange={setMaxFindings}
               onRunAgain={(count) => handleDiscover(count)}
               onReset={handleReset}

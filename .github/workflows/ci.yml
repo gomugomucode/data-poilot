@@ -45,18 +45,24 @@ jobs:
 
           decoys = set(truth["decoy_columns"])
 
-          def count_recall(findings):
-              hits = 0
+          def evaluate_planted(findings):
+              hits = []
+              missed = []
               for p in truth["planted"]:
                   need = set(p["required_columns"])
+                  matched = False
                   for x in findings:
                       if p["type"] == "data_quality" and x.get("type") != "data_quality":
                           continue
                       cols = set(x.get("columns", []))
                       if need.issubset(cols) or (p.get("min_match") and len(need & cols) >= p["min_match"]):
-                          hits += 1
+                          matched = True
                           break
-              return hits, len(truth["planted"])
+                  if matched:
+                      hits.append(p["id"])
+                  else:
+                      missed.append(f"{p['id']}:{p['name']}")
+              return hits, missed
 
           datasets = []
           with open("restaurant_sales.csv", "rb") as f:
@@ -68,6 +74,7 @@ jobs:
               "| Dataset | max_findings | Returned | Recall | False Positives |",
               "|---|---:|---:|---:|---:|",
           ]
+          failure_details = []
 
           for label, csv_bytes in datasets:
               up = client.post("/api/v1/datasets/upload", files={"file": (f"{label}.csv", io.BytesIO(csv_bytes), "text/csv")})
@@ -85,16 +92,22 @@ jobs:
                       x for x in findings
                       if x.get("type") != "data_quality" and decoys & set(x.get("columns", []))
                   ]
-                  hits, total = count_recall(findings)
-                  recall = hits / total
+                  hits, missed = evaluate_planted(findings)
+                  total = len(truth["planted"])
+                  recall = len(hits) / total
                   summary_rows.append(
-                      f"| `{label}` | {mf} | {len(findings)} | {hits}/{total} ({recall:.0%}) | {len(fp)} |"
+                      f"| `{label}` | {mf} | {len(findings)} | {len(hits)}/{total} ({recall:.0%}) | {len(fp)} |"
                   )
 
-                  assert len(fp) == 0, f"{label} @ {mf}: expected 0 false positives, got {len(fp)}"
+                  if fp or (mf == 15 and recall != 1.0):
+                      failure_details.append(
+                          f"- `{label}` @ {mf}: hits={hits}, missed={missed}, fp={[f.get('id') for f in fp]}"
+                      )
+
+                  assert len(fp) == 0, f"{label} @ {mf}: expected 0 FP, got {len(fp)}; missed={missed}"
                   assert all(x.get("rank_reason") for x in findings), f"{label} @ {mf}: missing rank_reason"
                   if mf == 15:
-                      assert recall == 1.0, f"{label} @ 15: expected recall == 1.0, got {recall}"
+                      assert recall == 1.0, f"{label} @ 15: expected 1.0, got {recall}; hits={hits}, missed={missed}"
 
           dataset_store.clear()
 
@@ -103,6 +116,8 @@ jobs:
               with open(summary_path, "a", encoding="utf-8") as sf:
                   sf.write("### DataPilot Discovery Benchmark Gate\n\n")
                   sf.write("\n".join(summary_rows) + "\n")
+                  if failure_details:
+                      sf.write("\n#### Failures\n" + "\n".join(failure_details) + "\n")
           EOF
 
   frontend:
