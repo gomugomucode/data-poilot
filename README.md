@@ -211,7 +211,7 @@ npm run build
    - **Root Directory**: `frontend`
    - **Build Command**: `npm install && npm run build`
    - **Publish Directory**: `dist`
-   - **Environment Variable**: `VITE_API_BASE_URL=https://<your-backend>.onrender.com` *(also configured in `frontend/.env.production`)*
+   - **Environment Variable**: `VITE_API_BASE_URL=https://data-poilot.onrender.com` *(also configured in `frontend/.env.production`)*
 
 > **Note:** `CORS allow_origins=["*"]` is enabled for demo compatibility; free Render web services sleep when idle and reset ephemeral storage on container rebuild unless a persistent disk is mounted at `DATASET_STORAGE_DIR`.
 
