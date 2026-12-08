@@ -115,6 +115,10 @@ class DiscoveryRequest(BaseModel):
 class DiscoveryResponse(BaseModel):
     dataset_id: str
     filename: str
+    executive_summary: Optional[str] = Field(
+        default=None,
+        description="High-level executive paragraph summarizing top statistical findings and data quality caveats",
+    )
     summary: DiscoverySummary
     findings: list[DiscoveryFinding]
 

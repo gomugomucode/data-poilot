@@ -26,7 +26,7 @@ export const DiscoveryReportView: React.FC<DiscoveryReportViewProps> = ({
   const [selectedFilter, setSelectedFilter] = useState<string>('all');
   const [exportToastVisible, setExportToastVisible] = useState(false);
 
-  const { filename, summary, findings } = report;
+  const { filename, executive_summary, summary, findings } = report;
 
   const categories = [
     { id: 'all', label: 'All Findings', count: findings.length },
@@ -88,6 +88,7 @@ export const DiscoveryReportView: React.FC<DiscoveryReportViewProps> = ({
       `- **Findings Returned:** ${summary.findings_returned}`,
       `- **Execution Time:** ${Math.round(summary.execution_time_ms)} ms`,
       '',
+      ...(executive_summary ? [`## Executive Summary`, '', executive_summary, ''] : []),
       '---',
       '',
     ];
@@ -157,6 +158,11 @@ export const DiscoveryReportView: React.FC<DiscoveryReportViewProps> = ({
             <p className="text-xs sm:text-sm text-[var(--text-muted)]">
               Ranked statistical findings verified in Python and synthesized with analytical cautions.
             </p>
+            {executive_summary && (
+              <p className="mt-2 pt-2.5 border-t border-[var(--border)]/70 text-xs sm:text-[13px] text-[var(--text)] leading-relaxed max-w-3xl">
+                {executive_summary}
+              </p>
+            )}
           </div>
 
           {/* Inline Depth + Re-run Controls */}

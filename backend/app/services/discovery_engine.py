@@ -45,6 +45,58 @@ class DiscoveryEngine:
     def __init__(self, agent_service=None):
         self.agent_service = agent_service or ai_agent
         self._candidate_cache: dict[tuple[str, int, int], tuple[int, list[dict[str, Any]]]] = {}
+        self._response_cache: dict[tuple[str, int, int, int, int], DiscoveryResponse] = {}
+
+    def _run_sweeps(
+        self,
+        df: pd.DataFrame,
+        pool_size: int,
+        progress_cb: Optional[Any] = None,
+    ) -> tuple[int, list[dict[str, Any]]]:
+        """Executes deduplication, column classification, 6 sweeps, and deterministic ranking."""
+        if progress_cb:
+            progress_cb("structure", "Dropping exact duplicates, ID keys, and classifying feature roles")
+        duplicate_copies, duplicate_pairs = self._detect_duplicate_columns(df)
+        numeric_cols, categorical_cols, datetime_cols = self._classify_columns(df, exclude_cols=duplicate_copies)
+
+        candidates: list[dict[str, Any]] = []
+
+        if progress_cb:
+            progress_cb("correlations", "Computing Pearson coefficients and Benjamini-Hochberg FDR p-values")
+        candidates.extend(self._discover_correlations(df, numeric_cols))
+
+        if progress_cb:
+            progress_cb("groups", "Measuring categorical subgroup deviations vs. population mean")
+        candidates.extend(self._discover_group_differences(df, categorical_cols, numeric_cols))
+        candidates.extend(self._discover_category_numeric_relationships(df, categorical_cols, numeric_cols))
+
+        if progress_cb:
+            progress_cb("time", "Scanning hourly, weekday, and monthly cyclical patterns")
+        if datetime_cols:
+            candidates.extend(self._discover_time_patterns(df, datetime_cols, numeric_cols))
+
+        if progress_cb:
+            progress_cb("interactions", "Testing factor combinations for non-additive effects")
+        candidates.extend(self._discover_interactions(df, categorical_cols, numeric_cols))
+
+        if progress_cb:
+            progress_cb("quality", "Auditing missingness, constants, near-duplicates, mixed types, and outliers")
+        candidates.extend(
+            self._discover_data_quality(
+                df,
+                numeric_cols,
+                exclude_cols=duplicate_copies,
+                duplicate_pairs=duplicate_pairs,
+            )
+        )
+
+        candidates_examined = len(candidates)
+        ranked_candidates = self._rank_candidates(candidates)
+
+        for c in ranked_candidates[:pool_size]:
+            c["visualization"] = self._build_visualization(df, c)
+
+        return candidates_examined, ranked_candidates
 
     def discover(self, dataset_id: str, max_findings: int = 5) -> DiscoveryResponse:
         """Executes questionless discovery workflow:
@@ -59,6 +111,11 @@ class DiscoveryEngine:
         meta = dataset_store.get_metadata(dataset_id) or {}
         filename = meta.get("filename", "dataset.csv")
 
+        resp_key = (dataset_id, len(df), len(df.columns), max_findings, id(self.agent_service.provider))
+        cached_resp = self._response_cache.get(resp_key)
+        if cached_resp is not None:
+            return cached_resp.model_copy(deep=True)
+
         cache_key = (dataset_id, len(df), len(df.columns))
         cached = self._candidate_cache.get(cache_key)
         pool_size = max(25, max_findings)
@@ -67,48 +124,7 @@ class DiscoveryEngine:
             candidates_examined, cached_ranked = cached
             ranked_candidates = copy.deepcopy(cached_ranked)
         else:
-            # 1. Detect duplicate columns once before sweeps, then classify remaining columns
-            duplicate_copies, duplicate_pairs = self._detect_duplicate_columns(df)
-            numeric_cols, categorical_cols, datetime_cols = self._classify_columns(df, exclude_cols=duplicate_copies)
-
-            # 2. Generate candidate findings across all discovery categories
-            candidates: list[dict[str, Any]] = []
-
-            # Category 1: Numeric Correlations
-            candidates.extend(self._discover_correlations(df, numeric_cols))
-
-            # Category 2: Group Differences
-            candidates.extend(self._discover_group_differences(df, categorical_cols, numeric_cols))
-
-            # Category 3: Category x Numeric Relationships
-            candidates.extend(self._discover_category_numeric_relationships(df, categorical_cols, numeric_cols))
-
-            # Category 4: Time Patterns
-            if datetime_cols:
-                candidates.extend(self._discover_time_patterns(df, datetime_cols, numeric_cols))
-
-            # Category 5: Possible Interactions
-            candidates.extend(self._discover_interactions(df, categorical_cols, numeric_cols))
-
-            # Category 6: Data Quality Discoveries
-            candidates.extend(
-                self._discover_data_quality(
-                    df,
-                    numeric_cols,
-                    exclude_cols=duplicate_copies,
-                    duplicate_pairs=duplicate_pairs,
-                )
-            )
-
-            candidates_examined = len(candidates)
-
-            # 3. Deterministic Ranking & Redundancy Filtering (BEFORE LLM)
-            ranked_candidates = self._rank_candidates(candidates)
-
-            # Build verified, bounded visualizations for top pool once and cache
-            for c in ranked_candidates[:pool_size]:
-                c["visualization"] = self._build_visualization(df, c)
-
+            candidates_examined, ranked_candidates = self._run_sweeps(df, pool_size)
             if len(self._candidate_cache) >= 32:
                 self._candidate_cache.clear()
             self._candidate_cache[cache_key] = (candidates_examined, copy.deepcopy(ranked_candidates))
@@ -119,19 +135,21 @@ class DiscoveryEngine:
                 c["visualization"] = self._build_visualization(df, c)
 
         # 4. LLM Ranking & Explanation with Candidate-ID Validation & Safe Fallback
-        final_findings = self._synthesize_with_llm(
+        final_findings, exec_summary = self._synthesize_with_llm_and_summary(
             filename=filename,
             top_candidates=top_candidates,
             max_findings=max_findings,
             total_rows=len(df),
             total_cols=len(df.columns),
+            candidates_examined=candidates_examined,
         )
 
         elapsed_ms = round((time.perf_counter() - start_time) * 1000, 2)
 
-        return DiscoveryResponse(
+        response = DiscoveryResponse(
             dataset_id=dataset_id,
             filename=filename,
+            executive_summary=exec_summary,
             summary=DiscoverySummary(
                 rows=len(df),
                 columns=len(df.columns),
@@ -141,6 +159,111 @@ class DiscoveryEngine:
             ),
             findings=final_findings,
         )
+        if len(self._response_cache) >= 32:
+            self._response_cache.clear()
+        self._response_cache[resp_key] = response.model_copy(deep=True)
+        return response
+
+    def discover_stream(self, dataset_id: str, max_findings: int = 5):
+        """Yields (event_name, payload) pairs for SSE streaming of discovery stages and final report."""
+        start_time = time.perf_counter()
+        df = dataset_store.get_dataset(dataset_id)
+        if df is None:
+            raise KeyError(f"Dataset with ID '{dataset_id}' not found.")
+
+        meta = dataset_store.get_metadata(dataset_id) or {}
+        filename = meta.get("filename", "dataset.csv")
+
+        resp_key = (dataset_id, len(df), len(df.columns), max_findings, id(self.agent_service.provider))
+        cached_resp = self._response_cache.get(resp_key)
+        if cached_resp is not None:
+            yield ("stage", {"stage": "synthesis", "detail": "Loading cached discovery report"})
+            yield ("complete", cached_resp.model_dump())
+            return
+
+        cache_key = (dataset_id, len(df), len(df.columns))
+        cached = self._candidate_cache.get(cache_key)
+        pool_size = max(25, max_findings)
+
+        if cached is not None:
+            yield ("stage", {"stage": "structure", "detail": "Reusing cached Python statistical sweeps"})
+            candidates_examined, cached_ranked = cached
+            ranked_candidates = copy.deepcopy(cached_ranked)
+        else:
+            stage_events: list[tuple[str, dict[str, str]]] = []
+            # Run sweeps step-by-step via helper so events stream in real time
+            yield ("stage", {"stage": "structure", "detail": "Dropping exact duplicates, ID keys, and classifying feature roles"})
+            duplicate_copies, duplicate_pairs = self._detect_duplicate_columns(df)
+            numeric_cols, categorical_cols, datetime_cols = self._classify_columns(df, exclude_cols=duplicate_copies)
+
+            candidates: list[dict[str, Any]] = []
+            yield ("stage", {"stage": "correlations", "detail": "Computing Pearson coefficients and Benjamini-Hochberg FDR p-values"})
+            candidates.extend(self._discover_correlations(df, numeric_cols))
+
+            yield ("stage", {"stage": "groups", "detail": "Measuring categorical subgroup deviations vs. population mean"})
+            candidates.extend(self._discover_group_differences(df, categorical_cols, numeric_cols))
+            candidates.extend(self._discover_category_numeric_relationships(df, categorical_cols, numeric_cols))
+
+            yield ("stage", {"stage": "time", "detail": "Scanning hourly, weekday, and monthly cyclical patterns"})
+            if datetime_cols:
+                candidates.extend(self._discover_time_patterns(df, datetime_cols, numeric_cols))
+
+            yield ("stage", {"stage": "interactions", "detail": "Testing factor combinations for non-additive effects"})
+            candidates.extend(self._discover_interactions(df, categorical_cols, numeric_cols))
+
+            yield ("stage", {"stage": "quality", "detail": "Auditing missingness, constants, near-duplicates, mixed types, and outliers"})
+            candidates.extend(
+                self._discover_data_quality(
+                    df,
+                    numeric_cols,
+                    exclude_cols=duplicate_copies,
+                    duplicate_pairs=duplicate_pairs,
+                )
+            )
+
+            candidates_examined = len(candidates)
+            ranked_candidates = self._rank_candidates(candidates)
+            for c in ranked_candidates[:pool_size]:
+                c["visualization"] = self._build_visualization(df, c)
+
+            if len(self._candidate_cache) >= 32:
+                self._candidate_cache.clear()
+            self._candidate_cache[cache_key] = (candidates_examined, copy.deepcopy(ranked_candidates))
+            _ = stage_events
+
+        top_candidates = ranked_candidates[:pool_size]
+        for c in top_candidates:
+            if "visualization" not in c:
+                c["visualization"] = self._build_visualization(df, c)
+
+        yield ("stage", {"stage": "synthesis", "detail": "Synthesizing executive summary, explanations, and cautions"})
+        final_findings, exec_summary = self._synthesize_with_llm_and_summary(
+            filename=filename,
+            top_candidates=top_candidates,
+            max_findings=max_findings,
+            total_rows=len(df),
+            total_cols=len(df.columns),
+            candidates_examined=candidates_examined,
+        )
+
+        elapsed_ms = round((time.perf_counter() - start_time) * 1000, 2)
+        response = DiscoveryResponse(
+            dataset_id=dataset_id,
+            filename=filename,
+            executive_summary=exec_summary,
+            summary=DiscoverySummary(
+                rows=len(df),
+                columns=len(df.columns),
+                candidates_examined=candidates_examined,
+                findings_returned=len(final_findings),
+                execution_time_ms=elapsed_ms,
+            ),
+            findings=final_findings,
+        )
+        if len(self._response_cache) >= 32:
+            self._response_cache.clear()
+        self._response_cache[resp_key] = response.model_copy(deep=True)
+        yield ("complete", response.model_dump())
 
     # -------------------------------------------------------------------------
     # Column Classification & Pre-Sweep Filtering
@@ -722,24 +845,27 @@ class DiscoveryEngine:
         if total_rows == 0:
             return candidates
 
-        # A. High Missingness
+        # A. High & Moderate Missingness
         for col in df.columns:
             if col in excluded:
                 continue
             null_count = int(df[col].isna().sum())
             null_pct = round((null_count / total_rows) * 100.0, 1)
-            if null_pct >= 25.0:
-                score = 60.0 + min(20.0, null_pct * 0.5)
+            if null_pct >= 10.0:
+                is_high = null_pct >= 25.0
+                score = (60.0 + min(20.0, null_pct * 0.5)) if is_high else (35.0 + null_pct * 0.5)
+                severity_label = "High Missingness" if is_high else "Moderate Missingness"
 
                 candidates.append({
                     "id": f"dq_null_{cand_idx:03d}",
                     "type": "data_quality",
-                    "title": f"Possible Data Quality Issue: High Missingness in '{col}'",
+                    "title": f"Possible Data Quality Issue: {severity_label} in '{col}'",
                     "columns": [col],
                     "metric": {
                         "missing_percentage": null_pct,
                         "missing_rows": null_count,
                         "total_rows": total_rows,
+                        "severity": "high" if null_pct >= 50.0 else ("medium" if is_high else "low"),
                     },
                     "evidence": {
                         "column": col,
@@ -752,8 +878,8 @@ class DiscoveryEngine:
                         ),
                     },
                     "explanation": f"Column '{col}' is missing in {null_pct}% of records ({null_count:,} out of {total_rows:,} rows).",
-                    "caution": "High missingness can create survivorship bias or undermine conclusions drawn from this feature.",
-                    "importance": "high" if null_pct >= 50.0 else "medium",
+                    "caution": "Missingness can create survivorship bias or undermine conclusions drawn from this feature.",
+                    "importance": "high" if null_pct >= 50.0 else ("medium" if is_high else "low"),
                     "discovery_score": round(score, 2),
                 })
                 cand_idx += 1
@@ -828,6 +954,90 @@ class DiscoveryEngine:
                 "discovery_score": 72.0,
             })
             cand_idx += 1
+
+        # C2. Near-Duplicate Numeric Columns (same scale + r >= 0.999 or identical after rounding)
+        for i in range(len(numeric_cols)):
+            for j in range(i + 1, len(numeric_cols)):
+                c1, c2 = numeric_cols[i], numeric_cols[j]
+                paired = df[[c1, c2]].dropna()
+                if len(paired) < 10:
+                    continue
+                s1, s2 = paired[c1].astype(float), paired[c2].astype(float)
+                if s1.std(ddof=1) <= 1e-6 or s2.std(ddof=1) <= 1e-6:
+                    continue
+                rounded_match = s1.round(2).equals(s2.round(2))
+                r_val = float(s1.corr(s2))
+                rel_diff = float((s1 - s2).abs().mean() / max(float(s1.abs().mean()), 1e-6))
+                if rounded_match or (not math.isnan(r_val) and abs(r_val) >= 0.999 and rel_diff < 0.02):
+                    candidates.append({
+                        "id": f"dq_neardup_{cand_idx:03d}",
+                        "type": "data_quality",
+                        "title": f"Possible Data Quality Issue: Near-Duplicate Columns '{c1}' & '{c2}'",
+                        "columns": [c1, c2],
+                        "metric": {
+                            "is_near_duplicate": True,
+                            "correlation": round(r_val, 4),
+                            "relative_difference_pct": round(rel_diff * 100.0, 2),
+                        },
+                        "evidence": {
+                            "column_1": c1,
+                            "column_2": c2,
+                            "correlation": round(r_val, 4),
+                            "rounded_match": rounded_match,
+                            "description": (
+                                f"Columns '{c1}' and '{c2}' are near-duplicates across {len(paired):,} rows "
+                                f"(r = {r_val:.4f}, mean relative difference = {rel_diff * 100:.2f}%)."
+                            ),
+                        },
+                        "explanation": f"Columns '{c1}' and '{c2}' carry nearly identical values (differing only slightly by rounding or minor noise).",
+                        "caution": "Near-duplicate features can inflate collinearity and distort multivariate models.",
+                        "importance": "medium",
+                        "discovery_score": 64.0,
+                    })
+                    cand_idx += 1
+
+        # E. Mixed-Type / Numeric Format Issues in String Columns
+        for col in df.columns:
+            if col in excluded or pd.api.types.is_numeric_dtype(df[col]) or pd.api.types.is_datetime64_any_dtype(df[col]):
+                continue
+            non_null = df[col].dropna()
+            if len(non_null) < 10:
+                continue
+            as_str = non_null.astype(str).str.strip()
+            cleaned = as_str.str.replace(r"[,$%\s]", "", regex=True)
+            parsed_num = pd.to_numeric(cleaned, errors="coerce")
+            num_valid = int(parsed_num.notna().sum())
+            bad_mask = parsed_num.isna()
+            bad_count = int(bad_mask.sum())
+            num_pct = (num_valid / len(non_null)) * 100.0
+            if 60.0 <= num_pct < 100.0 and bad_count >= 2:
+                bad_samples = [_sanitize_val(v) for v in as_str[bad_mask].head(3)]
+                candidates.append({
+                    "id": f"dq_mixed_{cand_idx:03d}",
+                    "type": "data_quality",
+                    "title": f"Possible Data Quality Issue: Mixed Types in '{col}'",
+                    "columns": [col],
+                    "metric": {
+                        "numeric_percentage": round(num_pct, 1),
+                        "non_numeric_count": bad_count,
+                        "total_non_null": len(non_null),
+                    },
+                    "evidence": {
+                        "column": col,
+                        "numeric_percentage": round(num_pct, 1),
+                        "non_numeric_count": bad_count,
+                        "sample_non_numeric": bad_samples,
+                        "description": (
+                            f"Column '{col}' is {num_pct:.1f}% numeric-formatted, but contains "
+                            f"{bad_count:,} non-numeric values (e.g., {', '.join(repr(s) for s in bad_samples)})."
+                        ),
+                    },
+                    "explanation": f"Column '{col}' mixes numeric values with {bad_count:,} text tokens, preventing automatic numeric analysis.",
+                    "caution": "Non-numeric placeholders (such as 'N/A' or 'TBD') should be cleaned before quantitative modeling.",
+                    "importance": "medium",
+                    "discovery_score": 63.0,
+                })
+                cand_idx += 1
 
 
         # D. Extreme Statistical Outliers
@@ -968,6 +1178,34 @@ class DiscoveryEngine:
     # -------------------------------------------------------------------------
     # LLM Ranking & Explanation Synthesis Layer
     # -------------------------------------------------------------------------
+    def _build_deterministic_executive_summary(
+        self,
+        filename: str,
+        total_rows: int,
+        total_cols: int,
+        candidates_examined: int,
+        findings: list[DiscoveryFinding],
+    ) -> str:
+        """Builds a concise fallback executive summary strictly from verified findings."""
+        if not findings:
+            return (
+                f"DataPilot scanned {total_rows:,} rows across {total_cols} columns in '{filename}', "
+                f"evaluating {candidates_examined} candidate signals without detecting patterns exceeding threshold."
+            )
+        types_present = sorted({f.type.replace("_", " ") for f in findings})
+        lead = findings[0]
+        dq_count = sum(1 for f in findings if f.type == "data_quality")
+        dq_note = (
+            f" Data-quality audits also flagged {dq_count} validity consideration(s) to review before modeling."
+            if dq_count
+            else ""
+        )
+        return (
+            f"DataPilot evaluated {candidates_examined} statistical candidates across {total_rows:,} rows and "
+            f"{total_cols} columns in '{filename}', surfacing {len(findings)} findings spanning "
+            f"{', '.join(types_present)}. The top signal is '{lead.title}', supported by deterministic Python evidence.{dq_note}"
+        )
+
     def _synthesize_with_llm(
         self,
         filename: str,
@@ -976,13 +1214,34 @@ class DiscoveryEngine:
         total_rows: int,
         total_cols: int,
     ) -> list[DiscoveryFinding]:
+        findings, _ = self._synthesize_with_llm_and_summary(
+            filename=filename,
+            top_candidates=top_candidates,
+            max_findings=max_findings,
+            total_rows=total_rows,
+            total_cols=total_cols,
+            candidates_examined=len(top_candidates),
+        )
+        return findings
+
+    def _synthesize_with_llm_and_summary(
+        self,
+        filename: str,
+        top_candidates: list[dict[str, Any]],
+        max_findings: int,
+        total_rows: int,
+        total_cols: int,
+        candidates_examined: int,
+    ) -> tuple[list[DiscoveryFinding], str]:
         """Sends deterministically ranked candidates to LLM to select, rank, and explain findings.
 
         Validates all candidate IDs and backfills any shortfall from the deterministic ranking
         so the LLM never shrinks the requested findings list.
         """
         if not top_candidates or max_findings <= 0:
-            return []
+            return [], self._build_deterministic_executive_summary(
+                filename, total_rows, total_cols, candidates_examined, []
+            )
 
         requested_count = min(max_findings, len(top_candidates))
         candidate_map = {c["id"]: c for c in top_candidates}
@@ -1000,7 +1259,7 @@ class DiscoveryEngine:
 
         system_instruction = (
             "You are DataPilot's Discovery Reasoning Layer.\n"
-            "You receive pre-calculated statistical candidates. Your only jobs are: (1) select, (2) rank, (3) rewrite titles/explanations/cautions.\n\n"
+            "You receive pre-calculated statistical candidates. Your only jobs are: (1) select, (2) rank, (3) rewrite titles/explanations/cautions, (4) write a 2-sentence executive_summary.\n\n"
             "STRICT RULES (never break):\n"
             "1. Output valid JSON ONLY. No markdown, no commentary, no code fences.\n"
             "2. Use ONLY candidate_id values from the provided list. Never invent IDs.\n"
@@ -1016,17 +1275,19 @@ class DiscoveryEngine:
             "A. Large, statistically clear effects that a domain user would act on "
             "(strong correlations, large % group differences, high relative spread, clear time peaks/troughs).\n"
             "B. Data-quality issues that threaten analysis validity "
-            "(high missingness, exact duplicate columns, constant columns, extreme outliers).\n"
+            "(high missingness, exact/near-duplicate columns, mixed types, constant columns, extreme outliers).\n"
             "C. Non-obvious structure (interactions, category x numeric divergence) even if scores are moderate.\n"
             "D. Avoid near-duplicates: do not pick two findings that use the exact same column pair "
             "unless they measure genuinely different phenomena.\n\n"
             "WRITING RULES:\n"
+            "- executive_summary: 2-3 sentences summarizing the main takeaways and key data-quality caveats without inventing stats.\n"
             "- title: short, specific, human-readable (name the columns and the direction/effect).\n"
             "- explanation: 1-2 sentences. State what the numbers show in plain language. No jargon overload.\n"
             "- caution: 1 sentence. Name the main risk (causation, selection bias, small groups, seasonality, redundancy).\n"
             "- importance: only 'high', 'medium', or 'low'.\n\n"
             "OUTPUT FORMAT (exact):\n"
             "{\n"
+            '  "executive_summary": "Two-sentence overview of the main relationships and data quality issues.",\n'
             '  "selected_findings": [\n'
             "    {\n"
             '      "candidate_id": "corr_001",\n'
@@ -1052,14 +1313,16 @@ class DiscoveryEngine:
         )
 
         llm_findings: list[DiscoveryFinding] = []
+        llm_summary: Optional[str] = None
         try:
             raw_text = self.agent_service.provider.generate_text(
                 prompt=user_prompt,
                 system_instruction=system_instruction,
             )
-            llm_findings = self._parse_and_validate_llm_response(raw_text, candidate_map, requested_count)
+            llm_findings, llm_summary = self._parse_llm_payload(raw_text, candidate_map, requested_count)
         except Exception:
             llm_findings = []
+            llm_summary = None
 
         # Backfill any shortfall from deterministic ranking so the list never shrinks below requested_count
         llm_count = len(llm_findings)
@@ -1073,14 +1336,28 @@ class DiscoveryEngine:
                     bf.rank_reason = f"Deterministic back-fill after LLM returned {llm_count} of {requested_count}"
             llm_findings.extend(backfilled)
 
-        return llm_findings[:requested_count]
+        final_findings = llm_findings[:requested_count]
+        exec_summary = (
+            llm_summary.strip()
+            if isinstance(llm_summary, str) and len(llm_summary.strip()) > 20
+            else self._build_deterministic_executive_summary(
+                filename, total_rows, total_cols, candidates_examined, final_findings
+            )
+        )
+        return final_findings, exec_summary
 
     def _parse_and_validate_llm_response(
         self, raw_text: str, candidate_map: dict[str, dict[str, Any]], max_findings: int
     ) -> list[DiscoveryFinding]:
+        findings, _ = self._parse_llm_payload(raw_text, candidate_map, max_findings)
+        return findings
+
+    def _parse_llm_payload(
+        self, raw_text: str, candidate_map: dict[str, dict[str, Any]], max_findings: int
+    ) -> tuple[list[DiscoveryFinding], Optional[str]]:
         """Parses LLM JSON and validates candidate IDs against candidate_map."""
         if not raw_text or not raw_text.strip():
-            return []
+            return [], None
 
         # Clean potential markdown fences ```json ... ```
         cleaned = re.sub(r"^```(?:json)?\s*", "", raw_text.strip())
@@ -1095,13 +1372,17 @@ class DiscoveryEngine:
                 try:
                     data = json.loads(match.group(0))
                 except Exception:
-                    return []
+                    return [], None
             else:
-                return []
+                return [], None
+
+        exec_summary = data.get("executive_summary")
+        if not isinstance(exec_summary, str):
+            exec_summary = None
 
         selected = data.get("selected_findings", [])
         if not isinstance(selected, list):
-            return []
+            return [], exec_summary
 
         validated: list[DiscoveryFinding] = []
         seen_ids = set()
@@ -1147,7 +1428,7 @@ class DiscoveryEngine:
             if len(validated) >= max_findings:
                 break
 
-        return validated
+        return validated, exec_summary
 
     def _deterministic_fallback_findings(self, top_candidates: list[dict[str, Any]]) -> list[DiscoveryFinding]:
         """Generates deterministic validated findings directly from calculated statistical evidence."""

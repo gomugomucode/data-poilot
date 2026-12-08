@@ -7,7 +7,7 @@ import { DiscoveryProgress } from './components/DiscoveryProgress';
 import { DiscoveryReportView } from './components/DiscoveryReportView';
 import { ErrorState } from './components/ErrorState';
 import { uploadDataset, profileDataset } from './api/datasets';
-import { discoverPatterns, checkHealth } from './api/discovery';
+import { discoverPatternsStream, checkHealth } from './api/discovery';
 import type {
   DatasetSummary,
   ProfileReport,
@@ -30,6 +30,8 @@ export function App() {
   // Discovery state (8–12 recommended sweet spot)
   const [maxFindings, setMaxFindings] = useState<number>(8);
   const [discoveryReport, setDiscoveryReport] = useState<DiscoveryResponse | null>(null);
+  const [activeStageId, setActiveStageId] = useState<string | null>(null);
+  const [stageDetail, setStageDetail] = useState<string | null>(null);
 
   // Errors
   const [uploadError, setUploadError] = useState<string | null>(null);
@@ -92,10 +94,19 @@ export function App() {
     if (!dataset) return;
 
     setGeneralError(null);
+    setActiveStageId('structure');
+    setStageDetail(null);
     setStep('discovering');
 
     try {
-      const report = await discoverPatterns(dataset.dataset_id, count);
+      const report = await discoverPatternsStream(
+        dataset.dataset_id,
+        count,
+        (stage, detail) => {
+          setActiveStageId(stage);
+          if (detail) setStageDetail(detail);
+        }
+      );
       setDiscoveryReport(report);
       setStep('complete');
     } catch (err: any) {
@@ -183,7 +194,7 @@ export function App() {
               onRemoveDataset={handleReset}
             />
 
-            <DiscoveryProgress />
+            <DiscoveryProgress activeStageId={activeStageId} stageDetail={stageDetail} />
           </div>
         )}
 

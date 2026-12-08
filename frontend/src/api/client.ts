@@ -1,7 +1,7 @@
 import type { ApiErrorResponse } from './types';
 
 // Use Vite proxy in dev, or explicit / production backend URL in production builds
-const API_BASE_URL = (
+export const API_BASE_URL = (
   import.meta.env.VITE_API_BASE_URL ||
   (import.meta.env.PROD ? 'https://data-poilot.onrender.com' : '')
 ).replace(/\/+$/, '');

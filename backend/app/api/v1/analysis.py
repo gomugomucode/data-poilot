@@ -1,5 +1,7 @@
+import json
 import time
 from fastapi import APIRouter, HTTPException, status
+from fastapi.responses import StreamingResponse
 
 from app.models.schemas import (
     ChatRequest,
@@ -152,6 +154,33 @@ def discover_dataset_patterns(request: DiscoveryRequest):
             detail=f"Error during dataset discovery: {str(ex)}",
         )
 
+
+@router.post("/discovery/stream")
+def discover_dataset_patterns_stream(request: DiscoveryRequest):
+    """Streams real-time discovery progress stages and final report via Server-Sent Events (SSE)."""
+    df = dataset_store.get_dataset(request.dataset_id)
+    if df is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Dataset with ID '{request.dataset_id}' not found.",
+        )
+
+    def event_generator():
+        try:
+            for event_name, payload in discovery_engine.discover_stream(
+                dataset_id=request.dataset_id,
+                max_findings=request.max_findings,
+            ):
+                yield f"event: {event_name}\ndata: {json.dumps(payload)}\n\n"
+        except Exception as ex:
+            yield f"event: error\ndata: {json.dumps({'detail': str(ex)})}\n\n"
+
+    return StreamingResponse(
+        event_generator(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
 @router.post("/datasets/{dataset_id}/discovery", response_model=DiscoveryResponse)
 def discover_dataset_by_path(dataset_id: str, max_findings: int = 5):
     """Executes Questionless Dataset Discovery for a specific dataset ID path parameter."""
@@ -175,6 +204,33 @@ def discover_dataset_by_path(dataset_id: str, max_findings: int = 5):
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Error during dataset discovery: {str(ex)}",
         )
+
+
+@router.post("/discovery/stream")
+def discover_dataset_patterns_stream(request: DiscoveryRequest):
+    """Streams real-time discovery progress stages and final report via Server-Sent Events (SSE)."""
+    df = dataset_store.get_dataset(request.dataset_id)
+    if df is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Dataset with ID '{request.dataset_id}' not found.",
+        )
+
+    def event_generator():
+        try:
+            for event_name, payload in discovery_engine.discover_stream(
+                dataset_id=request.dataset_id,
+                max_findings=request.max_findings,
+            ):
+                yield f"event: {event_name}\ndata: {json.dumps(payload)}\n\n"
+        except Exception as ex:
+            yield f"event: error\ndata: {json.dumps({'detail': str(ex)})}\n\n"
+
+    return StreamingResponse(
+        event_generator(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
 
 @router.get("/tools")
 def get_available_tools():

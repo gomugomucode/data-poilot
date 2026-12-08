@@ -22,6 +22,14 @@ export const DiscoveryChart: React.FC<DiscoveryChartProps> = ({ spec }) => {
   const plotWidth = width - padLeft - padRight;
   const plotHeight = height - padTop - padBottom;
 
+  const formatTick = (val: number): string => {
+    const abs = Math.abs(val);
+    if (abs >= 1_000_000) return `${(val / 1_000_000).toFixed(1)}M`;
+    if (abs >= 10_000) return `${(val / 1_000).toFixed(1)}k`;
+    if (abs >= 100) return String(Math.round(val));
+    return val.toFixed(1);
+  };
+
   const getChartIcon = () => {
     switch (chart_type) {
       case 'scatter':
@@ -75,7 +83,7 @@ export const DiscoveryChart: React.FC<DiscoveryChartProps> = ({ spec }) => {
             fontSize="10"
             className="fill-[#585d66] font-mono"
           >
-            {valY >= 100 ? Math.round(valY) : valY.toFixed(1)}
+            {formatTick(valY)}
           </text>
         </g>
       );
@@ -99,7 +107,7 @@ export const DiscoveryChart: React.FC<DiscoveryChartProps> = ({ spec }) => {
             fontSize="10"
             className="fill-[#585d66] font-mono"
           >
-            {valX >= 100 ? Math.round(valX) : valX.toFixed(1)}
+            {formatTick(valX)}
           </text>
         </g>
       );
@@ -168,7 +176,7 @@ export const DiscoveryChart: React.FC<DiscoveryChartProps> = ({ spec }) => {
             fontSize="10"
             className="fill-[#585d66] font-mono"
           >
-            {valY >= 100 ? Math.round(valY) : valY.toFixed(1)}
+            {formatTick(valY)}
           </text>
         </g>
       );
@@ -220,7 +228,7 @@ export const DiscoveryChart: React.FC<DiscoveryChartProps> = ({ spec }) => {
             fontWeight="600"
             className="fill-[#15171a] font-mono"
           >
-            {item.val}
+            {formatTick(item.val)}
           </text>
           <text
             x={barX + barWidth / 2}
@@ -281,7 +289,7 @@ export const DiscoveryChart: React.FC<DiscoveryChartProps> = ({ spec }) => {
             fontSize="10"
             className="fill-[#585d66] font-mono"
           >
-            {valY >= 100 ? Math.round(valY) : valY.toFixed(1)}
+            {formatTick(valY)}
           </text>
         </g>
       );
@@ -332,7 +340,7 @@ export const DiscoveryChart: React.FC<DiscoveryChartProps> = ({ spec }) => {
                 fontWeight="600"
                 className="fill-[#15171a] font-mono"
               >
-                {pt.val}
+                {formatTick(pt.val)}
               </text>
               <text
                 x={pt.x}

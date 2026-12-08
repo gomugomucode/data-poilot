@@ -83,6 +83,7 @@ export interface DiscoveryRequest {
 export interface DiscoveryResponse {
   dataset_id: string;
   filename: string;
+  executive_summary?: string | null;
   summary: DiscoverySummary;
   findings: DiscoveryFinding[];
 }

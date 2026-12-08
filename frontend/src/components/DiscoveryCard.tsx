@@ -321,6 +321,10 @@ export const DiscoveryCard: React.FC<DiscoveryCardProps> = ({
                   ? `${metric.missing_percentage}% Missing`
                   : metric.is_exact_duplicate
                   ? '100% Identical Columns'
+                  : metric.is_near_duplicate
+                  ? 'Near-Duplicate Columns'
+                  : metric.non_numeric_count !== undefined
+                  ? 'Mixed Data Types'
                   : metric.unique_count === 1
                   ? 'Constant Column'
                   : 'Extreme Outliers (3× IQR)'}
@@ -362,6 +366,24 @@ export const DiscoveryCard: React.FC<DiscoveryCardProps> = ({
                 <span className="text-[var(--text)] font-mono tabular-nums">
                   {metric.duplicate_count ?? 1}
                   {metric.total_rows ? ` (${Number(metric.total_rows).toLocaleString()} rows)` : ''}
+                </span>
+              </div>
+            )}
+
+            {metric.is_near_duplicate && (
+              <div>
+                <span className="text-[var(--text-muted)] text-[11px]">Similarity:</span>{' '}
+                <span className="text-[var(--text)] font-mono tabular-nums">
+                  r = {metric.correlation} (Δ {metric.relative_difference_pct}%)
+                </span>
+              </div>
+            )}
+
+            {metric.non_numeric_count !== undefined && (
+              <div>
+                <span className="text-[var(--text-muted)] text-[11px]">Non-numeric:</span>{' '}
+                <span className="text-[var(--text)] font-mono tabular-nums">
+                  {Number(metric.non_numeric_count).toLocaleString()} ({metric.numeric_percentage}% numeric)
                 </span>
               </div>
             )}

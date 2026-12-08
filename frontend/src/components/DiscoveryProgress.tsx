@@ -16,12 +16,12 @@ const DISCOVERY_STAGES: Stage[] = [
   {
     id: 'correlations',
     label: 'Numerical relationships',
-    detail: 'Computing Pearson coefficients and two-tailed Fisher p-values',
+    detail: 'Computing Pearson coefficients and Benjamini-Hochberg FDR p-values',
   },
   {
     id: 'groups',
-    label: 'Subgroup divergence',
-    detail: 'Measuring categorical segment deviations vs. population mean',
+    label: 'Subgroup & category divergence',
+    detail: 'Measuring segment deviations and category × numeric outcome spreads',
   },
   {
     id: 'time',
@@ -36,31 +36,50 @@ const DISCOVERY_STAGES: Stage[] = [
   {
     id: 'quality',
     label: 'Data quality audit',
-    detail: 'Flagging missingness, constant columns, duplicates, and 3× IQR outliers',
+    detail: 'Auditing missingness, constants, near-duplicates, mixed types, and 3× IQR outliers',
   },
   {
     id: 'synthesis',
     label: 'Cross-type ranking & AI synthesis',
-    detail: 'Validating candidate IDs and writing evidence-backed explanations',
+    detail: 'Python sweeps complete — AI is writing executive summary & explanations',
   },
 ];
 
-export const DiscoveryProgress: React.FC = () => {
-  const [currentStageIndex, setCurrentStageIndex] = useState(0);
+interface DiscoveryProgressProps {
+  activeStageId?: string | null;
+  stageDetail?: string | null;
+}
+
+export const DiscoveryProgress: React.FC<DiscoveryProgressProps> = ({
+  activeStageId,
+  stageDetail,
+}) => {
+  const [fallbackIndex, setFallbackIndex] = useState(0);
+  const [elapsedSec, setElapsedSec] = useState(0);
 
   useEffect(() => {
-    const interval = setInterval(() => {
-      setCurrentStageIndex((prev) => {
-        if (prev < DISCOVERY_STAGES.length - 1) {
-          return prev + 1;
-        }
-        return prev;
-      });
-    }, 650);
-
-    return () => clearInterval(interval);
+    const start = Date.now();
+    const timer = setInterval(() => {
+      setElapsedSec((Date.now() - start) / 1000);
+    }, 200);
+    return () => clearInterval(timer);
   }, []);
 
+  useEffect(() => {
+    if (activeStageId) return;
+    const interval = setInterval(() => {
+      setFallbackIndex((prev) =>
+        prev < DISCOVERY_STAGES.length - 1 ? prev + 1 : prev
+      );
+    }, 450);
+
+    return () => clearInterval(interval);
+  }, [activeStageId]);
+
+  const streamedIdx = activeStageId
+    ? DISCOVERY_STAGES.findIndex((s) => s.id === activeStageId)
+    : -1;
+  const currentStageIndex = streamedIdx >= 0 ? streamedIdx : fallbackIndex;
   const pct = Math.round(((currentStageIndex + 1) / DISCOVERY_STAGES.length) * 100);
 
   return (
@@ -79,9 +98,14 @@ export const DiscoveryProgress: React.FC = () => {
             DataPilot is scanning your dataset
           </h3>
         </div>
-        <span className="font-mono text-xs font-semibold tabular-nums text-[var(--text-muted)] bg-[var(--bg)] border border-[var(--border)] rounded-md px-2.5 py-1 self-start sm:self-auto">
-          Stage {currentStageIndex + 1} / {DISCOVERY_STAGES.length}
-        </span>
+        <div className="flex items-center gap-2 self-start sm:self-auto">
+          <span className="font-mono text-xs tabular-nums text-[var(--text-muted)]">
+            {elapsedSec.toFixed(1)}s
+          </span>
+          <span className="font-mono text-xs font-semibold tabular-nums text-[var(--text-muted)] bg-[var(--bg)] border border-[var(--border)] rounded-md px-2.5 py-1">
+            Stage {currentStageIndex + 1} / {DISCOVERY_STAGES.length}
+          </span>
+        </div>
       </div>
 
       {/* Linear Progress Bar */}
@@ -98,6 +122,8 @@ export const DiscoveryProgress: React.FC = () => {
           const isDone = idx < currentStageIndex;
           const isCurrent = idx === currentStageIndex;
           const isPending = idx > currentStageIndex;
+          const activeDetail =
+            isCurrent && stageDetail ? stageDetail : stage.detail;
 
           return (
             <li
@@ -138,7 +164,9 @@ export const DiscoveryProgress: React.FC = () => {
 
                   <span className="font-mono text-[10px] shrink-0">
                     {isCurrent ? (
-                      <span className="text-[var(--accent)] font-semibold">running…</span>
+                      <span className="text-[var(--accent)] font-semibold">
+                        {stage.id === 'synthesis' ? 'synthesizing…' : 'running…'}
+                      </span>
                     ) : isDone ? (
                       <span className="text-[var(--signal-teal)]">complete</span>
                     ) : (
@@ -148,7 +176,7 @@ export const DiscoveryProgress: React.FC = () => {
                 </div>
                 {isCurrent && (
                   <p className="text-[11px] text-[var(--text-muted)] mt-0.5 truncate">
-                    {stage.detail}
+                    {activeDetail}
                   </p>
                 )}
               </div>
