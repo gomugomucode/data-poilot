@@ -18,6 +18,10 @@
     --signal-rose: #be123c;
   }
 
+  html {
+    scroll-behavior: smooth;
+  }
+
   body {
     background-color: var(--bg);
     color: var(--text);
@@ -64,7 +68,11 @@
       -webkit-print-color-adjust: exact;
       print-color-adjust: exact;
     }
-    body {
+    html {
+    scroll-behavior: smooth;
+  }
+
+  body {
       background: #ffffff !important;
       color: #15171a !important;
     }

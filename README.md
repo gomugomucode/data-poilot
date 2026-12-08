@@ -86,7 +86,7 @@ DataPilot includes a synthetic planted-signal benchmark under `sample_data/` (`g
 
 | Seed | `max_findings=15` Recall | `max_findings=8` Recall | `max_findings=5` Recall | False Positives (Decoys) |
 |---|---:|---:|---:|---:|
-| Seed 42 (`restaurant_sales.csv`) | **10 / 10 (100%)** | **6 / 10 (60%)** | **5 / 10 (50% max)** | **0 (0%)** |
+| Seed 42 (`restaurant_sales.csv`) | **10 / 10 (100%)** | **7 / 10 (70%)** | **5 / 10 (50% max)** | **0 (0%)** |
 | Holdout Seed 7 | **10 / 10 (100%)** | **8 / 10 (80%)** | **5 / 10 (50% max)** | **0 (0%)** |
 
 GitHub Actions ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs the full `pytest` suite, enforces `fp == 0` and `recall_at_15 == 1.0` across Seed 42 and Holdout Seed 7, and verifies frontend `oxlint` + `vite build`.
@@ -216,7 +216,7 @@ npm run build
 2. **Upload & Inspect (10s):** Click **Load sample dataset** (or upload `sample_data/restaurant_sales.csv`), open **Inspect schema** briefly to show detected numeric, categorical, and time columns.
 3. **Stream Discovery (15s):** Keep depth at `8` (or select `15`) and click **Discover Hidden Patterns**. Point out the live SSE stages running 6 deterministic Python sweeps before AI synthesis.
 4. **Trust Architecture & Report (15s):** Show the **Executive Summary**, SVG chart, and the two-column **Interpreted by AI** vs. **Calculated by DataPilot** split—highlighting the **FDR-adjusted** badge, non-causation caution, and `rank_reason` inside **Inspect technical evidence**.
-5. **Proof & Export (10s):** Click **Export `.md`** to download the reproducible report and note the planted-signal benchmark (**100% recall at 15 findings, 0% false positives across 63 automated tests**).
+5. **Proof & Export (10s):** Click **Export `.md`** to download the reproducible report and note the planted-signal benchmark (**100% recall at 15 findings, 0% false positives across 65 automated tests**).
 
 ---
 

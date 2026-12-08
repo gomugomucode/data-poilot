@@ -58,32 +58,51 @@ export const Header: React.FC<HeaderProps> = ({
           </div>
         </button>
 
-        {/* 3-Step Workflow Breadcrumb */}
-        <nav aria-label="Discovery workflow" className="hidden md:flex items-center gap-1.5 text-xs">
-          {STEPS.map((step, idx) => {
-            const isCurrent = idx === activeIdx;
-            const isDone = idx < activeIdx;
-            return (
-              <React.Fragment key={step.id}>
-                <div
-                  className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-md transition-colors ${
-                    isCurrent
-                      ? 'bg-[var(--accent-soft)] text-[var(--accent)] font-semibold'
-                      : isDone
-                      ? 'text-[var(--text)] font-medium'
-                      : 'text-[var(--text-muted)] opacity-60'
-                  }`}
-                >
-                  <span className="font-mono text-[10px] tabular-nums">{step.num}</span>
-                  <span>{step.label}</span>
-                </div>
-                {idx < STEPS.length - 1 && (
-                  <span className="text-[var(--border-strong)] text-xs select-none">›</span>
-                )}
-              </React.Fragment>
-            );
-          })}
-        </nav>
+        {/* Center Navigation: Landing section anchors when idle, workflow progress when active */}
+        {hasActiveDataset || phase !== 'upload' ? (
+          <nav aria-label="Discovery workflow" className="hidden md:flex items-center gap-1.5 text-xs">
+            {STEPS.map((step, idx) => {
+              const isCurrent = idx === activeIdx;
+              const isDone = idx < activeIdx;
+              return (
+                <React.Fragment key={step.id}>
+                  <div
+                    className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-md transition-colors ${
+                      isCurrent
+                        ? 'bg-[var(--accent-soft)] text-[var(--accent)] font-semibold'
+                        : isDone
+                        ? 'text-[var(--text)] font-medium'
+                        : 'text-[var(--text-muted)] opacity-60'
+                    }`}
+                  >
+                    <span className="font-mono text-[10px] tabular-nums">{step.num}</span>
+                    <span>{step.label}</span>
+                  </div>
+                  {idx < STEPS.length - 1 && (
+                    <span className="text-[var(--border-strong)] text-xs select-none">›</span>
+                  )}
+                </React.Fragment>
+              );
+            })}
+          </nav>
+        ) : (
+          <nav aria-label="Overview sections" className="hidden md:flex items-center gap-1 text-xs">
+            {[
+              { href: '#what-it-is', label: 'What it is' },
+              { href: '#how-to-use', label: 'How it works' },
+              { href: '#difference', label: 'Vs. other AI' },
+              { href: '#accuracy', label: 'Accuracy' },
+            ].map((item) => (
+              <a
+                key={item.href}
+                href={item.href}
+                className="px-2.5 py-1 rounded-md font-medium text-[var(--text-muted)] hover:text-[var(--text)] hover:bg-[var(--surface-muted)] transition-colors"
+              >
+                {item.label}
+              </a>
+            ))}
+          </nav>
+        )}
 
         {/* Right side status & action */}
         <div className="flex items-center gap-2.5 text-xs shrink-0">

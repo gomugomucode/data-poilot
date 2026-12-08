@@ -6,6 +6,8 @@ import { DiscoveryCTA } from './components/DiscoveryCTA';
 import { DiscoveryProgress } from './components/DiscoveryProgress';
 import { DiscoveryReportView } from './components/DiscoveryReportView';
 import { ErrorState } from './components/ErrorState';
+import { LandingShowcase } from './components/LandingShowcase';
+import { createSampleDatasetFile } from './utils/sampleDataset';
 import { uploadDataset, profileDataset } from './api/datasets';
 import { discoverPatternsStream, checkHealth } from './api/discovery';
 import type {
@@ -157,14 +159,21 @@ export function App() {
       />
 
       <main className="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-8">
-        {/* Step: IDLE (Upload zone) */}
+        {/* Step: IDLE (Upload zone + Landing showcase) */}
         {step === 'idle' && (
-          <UploadZone
-            onUploadFile={handleUploadFile}
-            isUploading={false}
-            uploadError={uploadError}
-            onClearError={() => setUploadError(null)}
-          />
+          <>
+            <UploadZone
+              onUploadFile={handleUploadFile}
+              isUploading={false}
+              uploadError={uploadError}
+              onClearError={() => setUploadError(null)}
+            />
+            <LandingShowcase
+              onLoadSample={() => handleUploadFile(createSampleDatasetFile())}
+              onScrollToUpload={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+              isUploading={false}
+            />
+          </>
         )}
 
         {/* Step: UPLOADING */}
