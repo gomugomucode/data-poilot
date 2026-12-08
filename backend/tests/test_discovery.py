@@ -608,6 +608,148 @@ def test_feedback_store_persistence_and_ranking_bias(tmp_path):
     assert ranked_ids.index("grp_up") < ranked_ids.index("corr_down")
 
 
+# 24. Test Improved Time Pattern (Seasonality, Trend Direction, Peak/Trough vs Overall Mean)
+def test_improved_time_pattern_seasonality_and_deltas():
+    rng = np.random.default_rng(11)
+    dates = pd.date_range("2026-01-01", periods=140, freq="D")
+    weekday_boost = np.array([1.45 if d.day_name() == "Friday" else (0.75 if d.day_name() == "Tuesday" else 1.0) for d in dates])
+    sales = 200.0 * weekday_boost + rng.normal(0, 6.0, size=140)
+    df = pd.DataFrame({"order_date": dates.strftime("%Y-%m-%d"), "sales": np.round(sales, 2)})
+
+    engine = DiscoveryEngine()
+    cands = engine._discover_time_patterns(df, ["order_date"], ["sales"])
+    dow_hits = [c for c in cands if c["metric"]["temporal_unit"] == "day_of_week"]
+    assert len(dow_hits) == 1
+    hit = dow_hits[0]
+    assert hit["metric"]["peak_segment"] == "Friday"
+    assert hit["metric"]["peak_vs_overall_pct"] > 30.0
+    assert hit["metric"]["trough_segment"] == "Tuesday"
+    assert hit["metric"]["trough_vs_overall_pct"] < -15.0
+    assert hit["metric"]["seasonality_strength"] >= 0.5
+    assert hit["evidence"]["seasonality"]["is_seasonal"] is True
+    assert hit["evidence"]["trend"]["direction"] in {"increasing", "decreasing", "flat"}
+    assert "overall average" in hit["evidence"]["description"]
+
+
+# 25. Test Improved Category Numeric (Extremes, Group Sizes, Share %, Diff %)
+def test_improved_category_numeric_extremes_and_sizes():
+    rng = np.random.default_rng(12)
+    cats = ["Platter"] * 30 + ["Main"] * 45 + ["Beverage"] * 25
+    vals = np.concatenate([
+        rng.normal(900.0, 20.0, size=30),
+        rng.normal(500.0, 20.0, size=45),
+        rng.normal(200.0, 15.0, size=25),
+    ])
+    df = pd.DataFrame({"category": cats, "price": np.round(vals, 2)})
+
+    engine = DiscoveryEngine()
+    cands = engine._discover_category_numeric_relationships(df, ["category"], ["price"])
+    assert len(cands) == 1
+    c = cands[0]
+    assert c["metric"]["highest_category"] == "Platter"
+    assert c["metric"]["lowest_category"] == "Beverage"
+    assert c["evidence"]["highest_group"]["count"] == 30
+    assert c["evidence"]["highest_group"]["share_pct"] == 30.0
+    assert c["evidence"]["lowest_group"]["count"] == 25
+    assert c["evidence"]["highest_group"]["diff_vs_overall_pct"] > 40.0
+    assert c["evidence"]["lowest_group"]["diff_vs_overall_pct"] < -40.0
+
+
+# 26. Test New Trend & Change-Point Sweep + Line Chart Visualization
+def test_trend_change_sweep_and_visualization():
+    rng = np.random.default_rng(13)
+    dates = pd.date_range("2025-01-01", periods=120, freq="D")
+    step = np.where(np.arange(120) >= 75, 180.0, 0.0)
+    slope = np.linspace(0.0, 60.0, 120)
+    revenue = 300.0 + slope + step + rng.normal(0, 10.0, size=120)
+    noise = rng.normal(50.0, 5.0, size=120)
+    df = pd.DataFrame({
+        "tx_date": dates.strftime("%Y-%m-%d"),
+        "revenue": np.round(revenue, 2),
+        "flat_noise": np.round(noise, 2),
+    })
+
+    engine = DiscoveryEngine()
+    cands = engine._discover_trend_changes(df, ["tx_date"], ["revenue", "flat_noise"])
+    rev_hits = [c for c in cands if c["columns"] == ["tx_date", "revenue"]]
+    noise_hits = [c for c in cands if c["columns"] == ["tx_date", "flat_noise"]]
+    assert len(rev_hits) == 1
+    assert len(noise_hits) == 0
+
+    hit = rev_hits[0]
+    assert hit["type"] == "trend_change"
+    assert hit["metric"]["slope_direction"] == "increasing"
+    assert hit["metric"]["has_change_point"] is True
+    assert hit["evidence"]["change_point"]["shift_pct"] > 20.0
+
+    viz = engine._build_visualization(df, hit)
+    assert viz is not None
+    assert viz["chart_type"] == "line"
+    assert len(viz["data"]) >= 6
+
+
+# 27. Test New Outlier Drivers Sweep + Bar Chart Visualization
+def test_outlier_drivers_sweep_and_visualization():
+    rng = np.random.default_rng(14)
+    n = 150
+    channel = np.array(["Pickup"] * 100 + ["Express"] * 50)
+    amount = rng.normal(100.0, 8.0, size=n)
+    # Plant 12 extreme >3x IQR outliers overwhelmingly inside Express
+    outlier_idx = [100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 5]
+    amount[outlier_idx] = 480.0
+    noise_cat = rng.choice(["A", "B", "C"], size=n)
+    df = pd.DataFrame({
+        "order_amount": np.round(amount, 2),
+        "channel": channel,
+        "noise_group": noise_cat,
+    })
+
+    engine = DiscoveryEngine()
+    cands = engine._discover_outlier_drivers(df, ["order_amount"], ["channel", "noise_group"])
+    assert len(cands) == 1
+    hit = cands[0]
+    assert hit["type"] == "outlier_drivers"
+    assert hit["columns"] == ["order_amount", "channel"]
+    assert hit["metric"]["driver_value"] == "Express"
+    assert hit["metric"]["outlier_share_pct"] > 80.0
+    assert hit["metric"]["effect_ratio"] >= 2.0
+
+    viz = engine._build_visualization(df, hit)
+    assert viz is not None
+    assert viz["chart_type"] == "bar"
+    assert len(viz["data"]) == 2
+
+
+# 28. Test New Predictive Signal Sweep + Scatter/Bar Visualization & Non-Model Caution
+def test_predictive_signal_sweep_and_caution():
+    rng = np.random.default_rng(15)
+    n = 140
+    ad_spend = rng.uniform(10.0, 100.0, size=n)
+    revenue = 50.0 + 4.2 * ad_spend + rng.normal(0, 15.0, size=n)
+    noise_col = rng.normal(0, 1.0, size=n)
+    df = pd.DataFrame({
+        "ad_spend": np.round(ad_spend, 2),
+        "revenue": np.round(revenue, 2),
+        "random_noise": np.round(noise_col, 3),
+    })
+
+    engine = DiscoveryEngine()
+    cands = engine._discover_predictive_signals(df, ["ad_spend", "revenue", "random_noise"], [])
+    assert len(cands) >= 1
+    assert all("random_noise" not in c["columns"] for c in cands)
+    hit = cands[0]
+    assert hit["type"] == "predictive_signal"
+    assert hit["metric"]["signal_strength"] >= 0.85
+    assert hit["metric"]["is_simple_signal_only"] is True
+    assert hit["evidence"]["is_simple_bivariate_signal"] is True
+    assert "not a" in hit["caution"].lower()
+
+    viz = engine._build_visualization(df, hit)
+    assert viz is not None
+    assert viz["chart_type"] == "scatter"
+
+
+
 
 
 
