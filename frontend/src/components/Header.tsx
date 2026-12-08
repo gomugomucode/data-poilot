@@ -1,80 +1,120 @@
 import React from 'react';
-import { Compass, RefreshCw } from 'lucide-react';
+import { Compass, RotateCcw } from 'lucide-react';
 import type { HealthResponse } from '../api/types';
+
+export type WorkflowPhase = 'upload' | 'inspect' | 'discover';
 
 interface HeaderProps {
   health: HealthResponse | null;
   healthLoading: boolean;
   onReset?: () => void;
   hasActiveDataset: boolean;
+  phase?: WorkflowPhase;
 }
+
+const STEPS: { id: WorkflowPhase; num: string; label: string }[] = [
+  { id: 'upload', num: '01', label: 'Upload' },
+  { id: 'inspect', num: '02', label: 'Inspect' },
+  { id: 'discover', num: '03', label: 'Discover' },
+];
 
 export const Header: React.FC<HeaderProps> = ({
   health,
   healthLoading,
   onReset,
   hasActiveDataset,
+  phase = 'upload',
 }) => {
   const isHealthy = health?.status === 'healthy' || health?.status === 'online';
+  const activeIdx = STEPS.findIndex((s) => s.id === phase);
 
   return (
-    <header className="sticky top-0 z-30 w-full border-b border-zinc-200/80 bg-white/95 backdrop-blur-xs">
-      <div className="mx-auto flex h-13 max-w-6xl items-center justify-between px-4 sm:px-6">
+    <header className="sticky top-0 z-30 w-full border-b border-[var(--border)] bg-[var(--surface)]/95 backdrop-blur-sm">
+      <div className="mx-auto flex h-14 max-w-5xl items-center justify-between gap-4 px-4 sm:px-6">
         {/* Brand Wordmark */}
-        <div className="flex items-center space-x-2.5">
-          <div className="flex h-7 w-7 items-center justify-center rounded-md bg-zinc-950 text-white shadow-2xs">
-            <Compass className="h-4 w-4" />
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#15171a] text-white">
+            <Compass className="h-4 w-4 text-[#5c8eff]" />
           </div>
-          <div className="flex items-baseline space-x-2">
-            <span className="font-semibold tracking-tight text-zinc-950 text-sm">
+          <div className="flex items-baseline gap-2 min-w-0">
+            <span className="font-display font-bold tracking-tight text-[var(--text)] text-base">
               DataPilot
             </span>
-            <span className="text-zinc-300 text-xs select-none">/</span>
-            <span className="text-xs text-zinc-500 font-normal">
-              AI-assisted dataset discovery
+            <span className="hidden sm:inline text-[var(--border-strong)] text-xs select-none">/</span>
+            <span className="hidden sm:inline text-xs text-[var(--text-muted)] truncate">
+              Questionless discovery
             </span>
           </div>
         </div>
 
+        {/* 3-Step Workflow Breadcrumb */}
+        <nav aria-label="Discovery workflow" className="hidden md:flex items-center gap-1.5 text-xs">
+          {STEPS.map((step, idx) => {
+            const isCurrent = idx === activeIdx;
+            const isDone = idx < activeIdx;
+            return (
+              <React.Fragment key={step.id}>
+                <div
+                  className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-md transition-colors ${
+                    isCurrent
+                      ? 'bg-[var(--accent-soft)] text-[var(--accent)] font-semibold'
+                      : isDone
+                      ? 'text-[var(--text)] font-medium'
+                      : 'text-[var(--text-muted)] opacity-60'
+                  }`}
+                >
+                  <span className="font-mono text-[10px] tabular-nums">{step.num}</span>
+                  <span>{step.label}</span>
+                </div>
+                {idx < STEPS.length - 1 && (
+                  <span className="text-[var(--border-strong)] text-xs select-none">›</span>
+                )}
+              </React.Fragment>
+            );
+          })}
+        </nav>
+
         {/* Right side status & action */}
-        <div className="flex items-center space-x-3 text-xs">
+        <div className="flex items-center gap-2.5 text-xs shrink-0">
           {hasActiveDataset && onReset && (
             <button
+              type="button"
               onClick={onReset}
-              className="inline-flex items-center space-x-1.5 rounded-md border border-zinc-200 bg-white px-2.5 py-1 text-xs font-medium text-zinc-600 hover:bg-zinc-50 hover:text-zinc-900 transition-colors cursor-pointer"
-              title="Upload another dataset"
+              className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1.5 text-xs font-medium text-[var(--text)] hover:bg-[var(--surface-muted)] transition-colors cursor-pointer"
+              title="Start over with another dataset"
             >
-              <RefreshCw className="h-3 w-3" />
-              <span>Change dataset</span>
+              <RotateCcw className="h-3 w-3 text-[var(--text-muted)]" />
+              <span className="hidden sm:inline">New dataset</span>
+              <span className="sm:hidden">Reset</span>
             </button>
           )}
 
           {/* Backend Status indicator */}
           <div
-            className="inline-flex items-center space-x-1.5 text-xs text-zinc-500"
+            className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1 text-[11px]"
             title={
               health?.gemini_model
                 ? `Engine: ${health.gemini_model} (${
-                    health.gemini_key_configured ? 'Online' : 'Fallback'
+                    health.gemini_key_configured ? 'AI synthesis active' : 'Deterministic fallback'
                   })`
                 : 'Backend API Status'
             }
           >
             {healthLoading ? (
-              <span className="flex items-center space-x-1.5 text-zinc-400">
+              <>
                 <span className="h-1.5 w-1.5 rounded-full bg-zinc-400 animate-pulse" />
-                <span>Connecting</span>
-              </span>
+                <span className="text-[var(--text-muted)]">Connecting</span>
+              </>
             ) : isHealthy ? (
-              <span className="flex items-center space-x-1.5 text-zinc-600">
-                <span className="h-2 w-2 rounded-full bg-emerald-500" />
-                <span className="font-medium text-zinc-700">Connected</span>
-              </span>
+              <>
+                <span className="h-2 w-2 rounded-full bg-emerald-600" />
+                <span className="font-medium text-[var(--text)]">Engine ready</span>
+              </>
             ) : (
-              <span className="flex items-center space-x-1.5 text-amber-600">
-                <span className="h-2 w-2 rounded-full bg-amber-500" />
-                <span>Offline</span>
-              </span>
+              <>
+                <span className="h-2 w-2 rounded-full bg-amber-600" />
+                <span className="font-medium text-amber-800">Offline</span>
+              </>
             )}
           </div>
         </div>

@@ -1,5 +1,5 @@
 import React from 'react';
-import { Compass, SlidersHorizontal } from 'lucide-react';
+import { Compass, ArrowRight } from 'lucide-react';
 
 interface DiscoveryCTAProps {
   onDiscover: (maxFindings: number) => void;
@@ -8,6 +8,8 @@ interface DiscoveryCTAProps {
   onMaxFindingsChange: (val: number) => void;
 }
 
+const FINDING_OPTIONS = [5, 8, 10, 12, 15];
+
 export const DiscoveryCTA: React.FC<DiscoveryCTAProps> = ({
   onDiscover,
   isDiscovering,
@@ -15,57 +17,75 @@ export const DiscoveryCTA: React.FC<DiscoveryCTAProps> = ({
   onMaxFindingsChange,
 }) => {
   return (
-    <div className="w-full rounded-xl border border-zinc-200 bg-white p-6 sm:p-8 text-center shadow-2xs">
-      <div className="max-w-xl mx-auto space-y-3.5">
-        <div className="inline-block text-[11px] font-mono uppercase tracking-widest text-indigo-600 bg-indigo-50 px-2 py-0.5 rounded font-medium">
-          Investigate This Dataset
+    <section
+      aria-label="Run dataset discovery"
+      className="w-full rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6 sm:p-8 shadow-2xs"
+    >
+      <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-6">
+        {/* Left: Action Framing */}
+        <div className="space-y-2 max-w-xl">
+          <div className="inline-flex items-center gap-1.5 text-[10px] font-mono uppercase tracking-widest text-[var(--accent)] bg-[var(--accent-soft)] px-2.5 py-0.5 rounded-full font-semibold">
+            <span>Step 2 • Autonomous Investigation</span>
+          </div>
+
+          <h3 className="font-display text-xl sm:text-2xl font-bold text-[var(--text)] tracking-tight">
+            Ready to uncover hidden patterns
+          </h3>
+
+          <p className="text-xs sm:text-sm text-[var(--text-muted)] leading-relaxed">
+            DataPilot will sweep across correlations, subgroup shifts, temporal cycles,
+            factor interactions, and data-quality risks—then explain each finding with
+            verified statistics.
+          </p>
         </div>
 
-        <h3 className="text-xl sm:text-2xl font-semibold text-zinc-950 tracking-tight">
-          Discover Hidden Patterns
-        </h3>
+        {/* Right: Count Selector + Primary CTA */}
+        <div className="flex flex-col sm:flex-row lg:flex-col items-stretch sm:items-center lg:items-end gap-3.5 shrink-0">
+          {/* Segmented Findings Count Selector */}
+          <div className="flex flex-col items-start lg:items-end gap-1.5">
+            <span className="text-[11px] font-mono text-[var(--text-muted)]">
+              Findings depth <span className="text-[var(--text)]">(8–12 recommended)</span>
+            </span>
+            <div
+              role="group"
+              aria-label="Number of findings to return"
+              className="inline-flex items-center rounded-lg border border-[var(--border)] bg-[var(--bg)] p-1 gap-0.5"
+            >
+              {FINDING_OPTIONS.map((opt) => {
+                const isActive = maxFindings === opt;
+                return (
+                  <button
+                    key={opt}
+                    type="button"
+                    onClick={() => onMaxFindingsChange(opt)}
+                    disabled={isDiscovering}
+                    aria-pressed={isActive}
+                    className={`px-3 py-1 rounded-md font-mono text-xs font-semibold tabular-nums transition-all cursor-pointer ${
+                      isActive
+                        ? 'bg-[var(--surface)] text-[var(--text)] shadow-2xs border border-[var(--border)]'
+                        : 'text-[var(--text-muted)] hover:text-[var(--text)] border border-transparent'
+                    }`}
+                  >
+                    {opt}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
 
-        <p className="text-xs sm:text-sm text-zinc-600 leading-relaxed max-w-lg mx-auto">
-          DataPilot will automatically investigate relationships, differences,
-          patterns, and anomalies in this dataset.
-        </p>
-
-        <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-3">
-          {/* Main Discover Button */}
+          {/* Primary CTA */}
           <button
+            type="button"
             onClick={() => onDiscover(maxFindings)}
             disabled={isDiscovering}
-            className="w-full sm:w-auto inline-flex items-center justify-center space-x-2 rounded-lg bg-zinc-950 px-6 py-2.5 text-sm font-semibold text-white shadow-xs hover:bg-zinc-800 active:bg-zinc-900 disabled:opacity-50 disabled:cursor-not-allowed transition-all cursor-pointer group"
+            className="inline-flex items-center justify-center gap-2 rounded-xl bg-[var(--accent)] px-6 py-3 text-sm font-semibold text-white shadow-xs hover:bg-[#0748cc] active:bg-[#0b3ba3] disabled:opacity-50 disabled:cursor-not-allowed transition-colors cursor-pointer group"
           >
-            <Compass className="h-4 w-4 text-zinc-400 group-hover:text-white transition-colors" />
+            <Compass className="h-4 w-4 text-white/85" />
             <span>Discover Hidden Patterns</span>
+            <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
           </button>
-
-          {/* Top findings selector */}
-          <div className="flex items-center space-x-1.5 text-xs text-zinc-500 bg-zinc-50 border border-zinc-200 rounded-lg px-3 py-2 shadow-2xs">
-            <SlidersHorizontal className="h-3 w-3 text-zinc-400" />
-            <span>Return</span>
-            <select
-              value={maxFindings}
-              onChange={(e) => onMaxFindingsChange(Number(e.target.value))}
-              disabled={isDiscovering}
-              className="bg-transparent font-medium text-zinc-900 focus:outline-none cursor-pointer pr-1"
-            >
-              <option value={3}>3</option>
-              <option value={5}>5</option>
-              <option value={8}>8</option>
-              <option value={10}>10</option>
-              <option value={12}>12</option>
-              <option value={15}>15</option>
-            </select>
-            <span>findings</span>
-          </div>
         </div>
-
-        <p className="text-[11px] text-zinc-400 pt-1 font-mono">
-          Statistical evidence calculated by DataPilot • 8–12 findings recommended for full coverage
-        </p>
       </div>
-    </div>
+    </section>
   );
 };

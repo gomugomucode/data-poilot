@@ -4,12 +4,56 @@
 
 @layer base {
   :root {
-    --bg-page: #f9fafb;
-    --card-border: #e4e4e7;
+    --bg: #f6f4ef;
+    --surface: #ffffff;
+    --surface-muted: #efece4;
+    --border: #e2ddd3;
+    --border-strong: #cdc6b8;
+    --text: #15171a;
+    --text-muted: #585d66;
+    --accent: #0b5fff;
+    --accent-soft: #edf3ff;
+    --signal-teal: #0f766e;
+    --signal-amber: #b45309;
+    --signal-rose: #be123c;
   }
-  
+
   body {
-    @apply bg-zinc-50 text-zinc-900 antialiased font-sans min-h-screen selection:bg-brand-100 selection:text-brand-900;
+    background-color: var(--bg);
+    color: var(--text);
+    @apply antialiased font-sans min-h-screen selection:bg-brand-100 selection:text-brand-900;
+  }
+
+  h1, h2, h3, .font-display {
+    @apply font-display;
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Subtle precision dot pattern for hero/dropzone surfaces */
+  .bg-instrument-grid {
+    background-image: radial-gradient(var(--border-strong) 1px, transparent 1px);
+    background-size: 18px 18px;
+  }
+
+  /* Accessible focus ring across all interactive elements */
+  button:focus-visible,
+  select:focus-visible,
+  input:focus-visible,
+  a:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
   }
 
   /* Custom subtle scrollbar */
@@ -21,9 +65,10 @@
     background: transparent;
   }
   ::-webkit-scrollbar-thumb {
-    @apply bg-zinc-300 rounded-full;
+    background-color: #d4cfc4;
+    border-radius: 9999px;
   }
   ::-webkit-scrollbar-thumb:hover {
-    @apply bg-zinc-400;
+    background-color: #b7b0a2;
   }
 }

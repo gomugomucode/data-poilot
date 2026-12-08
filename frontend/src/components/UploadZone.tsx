@@ -1,5 +1,5 @@
 import React, { useState, useRef } from 'react';
-import { UploadCloud, AlertCircle, FileText } from 'lucide-react';
+import { UploadCloud, AlertCircle, Sparkles, ArrowRight, ShieldCheck } from 'lucide-react';
 
 interface UploadZoneProps {
   onUploadFile: (file: File) => void;
@@ -7,6 +7,8 @@ interface UploadZoneProps {
   uploadError: string | null;
   onClearError?: () => void;
 }
+
+const ACCEPTED_EXTENSIONS = ['.csv', '.xlsx', '.xls'];
 
 export const UploadZone: React.FC<UploadZoneProps> = ({
   onUploadFile,
@@ -21,7 +23,7 @@ export const UploadZone: React.FC<UploadZoneProps> = ({
   const handleDragOver = (e: React.DragEvent) => {
     e.preventDefault();
     e.stopPropagation();
-    setIsDragOver(true);
+    if (!isUploading) setIsDragOver(true);
   };
 
   const handleDragLeave = (e: React.DragEvent) => {
@@ -34,14 +36,15 @@ export const UploadZone: React.FC<UploadZoneProps> = ({
     setValidationError(null);
     if (onClearError) onClearError();
 
-    if (!file.name.toLowerCase().endsWith('.csv')) {
-      setValidationError('Please upload a valid CSV file (.csv).');
+    const lowerName = file.name.toLowerCase();
+    if (!ACCEPTED_EXTENSIONS.some((ext) => lowerName.endsWith(ext))) {
+      setValidationError('Unsupported file format. Please upload a .csv, .xlsx, or .xls file.');
       return;
     }
 
-    const maxSizeBytes = 50 * 1024 * 1024; // 50MB
+    const maxSizeBytes = 50 * 1024 * 1024;
     if (file.size > maxSizeBytes) {
-      setValidationError('File size exceeds the 50MB limit.');
+      setValidationError('File size exceeds the 50 MB limit.');
       return;
     }
 
@@ -58,7 +61,7 @@ export const UploadZone: React.FC<UploadZoneProps> = ({
     e.stopPropagation();
     setIsDragOver(false);
 
-    if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+    if (!isUploading && e.dataTransfer.files && e.dataTransfer.files.length > 0) {
       validateAndUpload(e.dataTransfer.files[0]);
     }
   };
@@ -76,7 +79,6 @@ export const UploadZone: React.FC<UploadZoneProps> = ({
     }
   };
 
-  // Generate verified demo CSV dataset for instant live testing
   const handleLoadDemoDataset = () => {
     const rows: string[] = [
       'customer_id,customer_age,region,service_type,time_of_day,waiting_time,purchase_amount,spending_score,transaction_timestamp',
@@ -92,7 +94,6 @@ export const UploadZone: React.FC<UploadZoneProps> = ({
       const service = services[i % services.length];
       const time = times[i % times.length];
 
-      // Interaction effect on wait time: Express in Evening takes longer
       let wait = 12 + ((i * 3) % 9);
       if (service === 'Express' && time === 'Evening') {
         wait += 44;
@@ -100,10 +101,7 @@ export const UploadZone: React.FC<UploadZoneProps> = ({
         wait = 4;
       }
 
-      // Strong correlation: Age scales purchase amount
       const basePurchase = 25 + age * 4.6 + ((i * 11) % 15);
-
-      // Group difference: East group has +65% higher spending score
       const spending = region === 'East' ? 186.5 : 112.0;
 
       const hour = time === 'Morning' ? '09' : time === 'Afternoon' ? '14' : '19';
@@ -128,103 +126,152 @@ export const UploadZone: React.FC<UploadZoneProps> = ({
   const activeError = validationError || uploadError;
 
   return (
-    <div className="w-full max-w-xl mx-auto py-4 sm:py-8">
-      {/* Visual Hierarchy: Header Section */}
-      <div className="text-center mb-6">
-        <div className="inline-block text-[11px] font-mono uppercase tracking-widest text-zinc-500 bg-zinc-100 px-2 py-0.5 rounded mb-3">
-          Dataset Discovery
-        </div>
-        <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-zinc-950">
-          Upload a dataset.
-          <br />
-          <span className="text-zinc-600 font-normal">
-            Let DataPilot investigate it.
-          </span>
-        </h1>
-        <p className="mt-3 text-sm text-zinc-600 italic">
-          &ldquo;Don&rsquo;t know what question to ask? Start with discovery.&rdquo;
-        </p>
-      </div>
-
-      {/* Main Upload Area */}
-      <div
-        onDragOver={handleDragOver}
-        onDragLeave={handleDragLeave}
-        onDrop={handleDrop}
-        onClick={handleTriggerPicker}
-        className={`relative flex flex-col items-center justify-center rounded-xl border-2 border-dashed p-8 sm:p-10 text-center transition-all cursor-pointer ${
-          isDragOver
-            ? 'border-indigo-600 bg-indigo-50/40'
-            : 'border-zinc-300 bg-white hover:border-zinc-400 hover:bg-zinc-50/50 shadow-2xs'
-        } ${isUploading ? 'pointer-events-none opacity-80' : ''}`}
-      >
-        <input
-          ref={fileInputRef}
-          type="file"
-          accept=".csv,text/csv"
-          onChange={handleFileInputChange}
-          className="hidden"
-          disabled={isUploading}
-        />
-
-        <div className="flex h-11 w-11 items-center justify-center rounded-lg bg-zinc-100 text-zinc-600 mb-3.5">
-          {isUploading ? (
-            <div className="h-5 w-5 border-2 border-zinc-900 border-t-transparent rounded-full animate-spin" />
-          ) : (
-            <UploadCloud className="h-5 w-5" />
-          )}
-        </div>
-
-        {isUploading ? (
-          <div className="space-y-1">
-            <p className="text-sm font-semibold text-zinc-900">
-              Uploading & parsing dataset...
-            </p>
-            <p className="text-xs text-zinc-500 font-mono">
-              Validating columns and types
-            </p>
+    <div className="w-full py-4 sm:py-10">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-center">
+        {/* Left: Editorial Value Proposition */}
+        <div className="lg:col-span-6 space-y-5">
+          <div className="inline-flex items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 py-1 text-[11px] font-mono uppercase tracking-wider text-[var(--text-muted)]">
+            <span className="h-1.5 w-1.5 rounded-full bg-[var(--accent)]" />
+            <span>Questionless Discovery Engine</span>
           </div>
-        ) : (
-          <div className="space-y-1.5">
-            <p className="text-sm font-semibold text-zinc-950">
-              DROP CSV HERE
-            </p>
-            <p className="text-xs text-zinc-500">
-              or <span className="text-indigo-600 font-medium hover:underline">Choose CSV file</span>
-            </p>
-            <p className="text-[11px] text-zinc-400 pt-1 font-mono">
-              CSV files only • Max 50MB
-            </p>
-          </div>
-        )}
-      </div>
 
-      {/* Error callout if file invalid or upload rejected */}
-      {activeError && (
-        <div className="mt-4 flex items-start space-x-2.5 rounded-lg border border-rose-200 bg-rose-50/70 p-3 text-xs text-rose-800">
-          <AlertCircle className="h-4 w-4 shrink-0 text-rose-600 mt-0.5" />
-          <div className="flex-1">
-            <p className="font-semibold">Upload rejected</p>
-            <p className="mt-0.5 text-rose-700">{activeError}</p>
+          <h1 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-[var(--text)] leading-[1.12]">
+            Stop guessing what to ask your dataset.
+          </h1>
+
+          <p className="text-sm sm:text-base text-[var(--text-muted)] leading-relaxed max-w-lg">
+            Upload a CSV or Excel table. DataPilot runs six deterministic statistical
+            sweeps in Python, filters out noise and duplicate columns, and pairs verified
+            evidence with cautious AI interpretation.
+          </p>
+
+          {/* Subtle hairline trust ledger (no box soup) */}
+          <dl className="divide-y divide-[var(--border)] border-t border-b border-[var(--border)] text-xs">
+            <div className="py-2.5 flex items-baseline justify-between gap-4">
+              <dt className="font-mono uppercase tracking-wider text-[10px] text-[var(--text-muted)]">
+                01 • Sweeps
+              </dt>
+              <dd className="text-[var(--text)] font-medium text-right">
+                Correlations, subgroups, time cycles, interactions &amp; quality
+              </dd>
+            </div>
+            <div className="py-2.5 flex items-baseline justify-between gap-4">
+              <dt className="font-mono uppercase tracking-wider text-[10px] text-[var(--text-muted)]">
+                02 • Evidence
+              </dt>
+              <dd className="text-[var(--text)] font-medium text-right">
+                All math computed in Pandas &amp; NumPy — zero hallucinated stats
+              </dd>
+            </div>
+            <div className="py-2.5 flex items-baseline justify-between gap-4">
+              <dt className="font-mono uppercase tracking-wider text-[10px] text-[var(--text-muted)]">
+                03 • Discipline
+              </dt>
+              <dd className="text-[var(--text)] font-medium text-right">
+                Candidate-ID verification &amp; strict non-causation cautions
+              </dd>
+            </div>
+          </dl>
+        </div>
+
+        {/* Right: Tactile Upload Surface */}
+        <div className="lg:col-span-6">
+          <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 sm:p-6 shadow-xs">
+            <input
+              ref={fileInputRef}
+              id="dataset-file-input"
+              type="file"
+              accept=".csv,.xlsx,.xls,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel"
+              onChange={handleFileInputChange}
+              className="sr-only"
+              disabled={isUploading}
+            />
+
+            <button
+              type="button"
+              onDragOver={handleDragOver}
+              onDragLeave={handleDragLeave}
+              onDrop={handleDrop}
+              onClick={handleTriggerPicker}
+              disabled={isUploading}
+              className={`w-full rounded-xl border-2 border-dashed p-8 sm:p-10 text-center transition-all duration-150 cursor-pointer bg-instrument-grid ${
+                isDragOver
+                  ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
+                  : 'border-[var(--border-strong)] bg-[var(--bg)]/50 hover:border-[var(--accent)] hover:bg-[var(--accent-soft)]/40'
+              } ${isUploading ? 'opacity-75 cursor-wait' : ''}`}
+            >
+              <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl border border-[var(--border)] bg-[var(--surface)] text-[var(--text)] mb-4 shadow-2xs">
+                {isUploading ? (
+                  <div className="h-5 w-5 border-2 border-[var(--accent)] border-t-transparent rounded-full animate-spin" />
+                ) : (
+                  <UploadCloud className="h-5 w-5 text-[var(--accent)]" />
+                )}
+              </div>
+
+              {isUploading ? (
+                <div className="space-y-1">
+                  <p className="font-display text-base font-semibold text-[var(--text)]">
+                    Parsing &amp; profiling dataset…
+                  </p>
+                  <p className="text-xs text-[var(--text-muted)] font-mono">
+                    Detecting schema, types, and null ratios
+                  </p>
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  <p className="font-display text-base font-semibold text-[var(--text)]">
+                    Drop your dataset here
+                  </p>
+                  <p className="text-xs text-[var(--text-muted)]">
+                    or{' '}
+                    <span className="text-[var(--accent)] font-semibold underline underline-offset-2">
+                      browse from your computer
+                    </span>
+                  </p>
+                  <div className="pt-2 flex items-center justify-center gap-1.5 text-[11px] font-mono text-[var(--text-muted)]">
+                    <span className="rounded border border-[var(--border)] bg-[var(--surface)] px-1.5 py-0.5">.csv</span>
+                    <span className="rounded border border-[var(--border)] bg-[var(--surface)] px-1.5 py-0.5">.xlsx</span>
+                    <span className="rounded border border-[var(--border)] bg-[var(--surface)] px-1.5 py-0.5">.xls</span>
+                    <span className="pl-1">• Up to 50 MB</span>
+                  </div>
+                </div>
+              )}
+            </button>
+
+            {/* Error callout if file invalid or upload rejected */}
+            {activeError && (
+              <div
+                role="alert"
+                className="mt-4 flex items-start gap-2.5 rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs text-rose-900"
+              >
+                <AlertCircle className="h-4 w-4 shrink-0 text-[var(--signal-rose)] mt-0.5" />
+                <div className="flex-1">
+                  <p className="font-semibold">Upload rejected</p>
+                  <p className="mt-0.5 text-rose-800">{activeError}</p>
+                </div>
+              </div>
+            )}
+
+            {/* Footer bar: Sample data + privacy note */}
+            <div className="mt-4 pt-4 border-t border-[var(--border)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-center gap-1.5 text-[11px] text-[var(--text-muted)]">
+                <ShieldCheck className="h-3.5 w-3.5 text-[var(--signal-teal)] shrink-0" />
+                <span>Private session ID • No public dataset listing</span>
+              </div>
+
+              <button
+                type="button"
+                onClick={handleLoadDemoDataset}
+                disabled={isUploading}
+                className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-xs font-semibold text-[var(--text)] hover:bg-[var(--surface-muted)] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                <Sparkles className="h-3.5 w-3.5 text-[var(--accent)]" />
+                <span>Load sample dataset</span>
+                <ArrowRight className="h-3 w-3 text-[var(--text-muted)]" />
+              </button>
+            </div>
           </div>
         </div>
-      )}
-
-      {/* Secondary Action: Demo Sample */}
-      <div className="mt-5 flex flex-col sm:flex-row items-center justify-between gap-3 px-1 text-xs text-zinc-500">
-        <div className="flex items-center space-x-1.5">
-          <FileText className="h-3.5 w-3.5 text-zinc-400" />
-          <span>Statistical evidence • AI explanations</span>
-        </div>
-
-        <button
-          type="button"
-          onClick={handleLoadDemoDataset}
-          disabled={isUploading}
-          className="inline-flex items-center space-x-1.5 rounded-md border border-zinc-200 bg-white px-2.5 py-1 text-xs font-medium text-zinc-700 hover:bg-zinc-50 hover:text-zinc-900 transition-colors cursor-pointer shadow-2xs"
-        >
-          <span>Try sample dataset</span>
-        </button>
       </div>
     </div>
   );

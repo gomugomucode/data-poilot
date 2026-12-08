@@ -31,52 +31,61 @@ export const DatasetOverview: React.FC<DatasetOverviewProps> = ({
   const duplicateRows = profile?.duplicate_rows;
 
   return (
-    <div className="w-full rounded-xl border border-zinc-200 bg-white p-4 sm:p-5 shadow-2xs">
+    <section
+      aria-label="Active dataset summary"
+      className="w-full rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 sm:p-5 shadow-2xs"
+    >
       {/* Top Header: Filename & Actions */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 pb-3.5 border-b border-zinc-100">
-        <div className="flex items-center space-x-2.5 min-w-0">
-          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-zinc-100 text-zinc-700">
-            <FileSpreadsheet className="h-4 w-4 text-indigo-600" />
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-3.5 border-b border-[var(--border)]">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--bg)] text-[var(--accent)]">
+            <FileSpreadsheet className="h-4 w-4" />
           </div>
           <div className="min-w-0">
-            <div className="flex items-center space-x-2">
-              <h2 className="text-sm font-semibold text-zinc-950 truncate max-w-xs sm:max-w-md">
+            <div className="flex items-center gap-2 flex-wrap">
+              <h2 className="font-display text-sm sm:text-base font-semibold text-[var(--text)] truncate max-w-[240px] sm:max-w-md">
                 {dataset.filename}
               </h2>
-              <span className="inline-flex items-center rounded-full bg-emerald-50 px-2 py-0.2 text-[10px] font-medium text-emerald-700 border border-emerald-200 shrink-0">
-                <CheckCircle2 className="mr-1 h-2.5 w-2.5" /> Ready
+              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-800 border border-emerald-200 shrink-0">
+                <CheckCircle2 className="h-2.5 w-2.5" />
+                <span>Ready</span>
               </span>
             </div>
           </div>
         </div>
 
-        <div className="flex items-center space-x-2">
+        <div className="flex flex-wrap items-center gap-1.5">
           {profile && profile.sample_rows && profile.sample_rows.length > 0 && (
             <button
+              type="button"
               onClick={() => setShowSampleDrawer(!showSampleDrawer)}
-              className="inline-flex items-center space-x-1 text-xs text-zinc-600 hover:text-zinc-900 px-2 py-1 rounded hover:bg-zinc-50 transition-colors cursor-pointer"
+              aria-expanded={showSampleDrawer}
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text)] px-2.5 py-1.5 rounded-md hover:bg-[var(--surface-muted)] transition-colors cursor-pointer"
             >
-              <Table className="h-3 w-3" />
-              <span>{showSampleDrawer ? 'Hide Preview' : 'Preview Data'}</span>
+              <Table className="h-3.5 w-3.5" />
+              <span>{showSampleDrawer ? 'Hide preview' : 'Preview rows'}</span>
             </button>
           )}
 
           <button
+            type="button"
             onClick={() => setShowColumnsDrawer(!showColumnsDrawer)}
-            className="inline-flex items-center space-x-1 text-xs text-zinc-600 hover:text-zinc-900 px-2 py-1 rounded hover:bg-zinc-50 transition-colors cursor-pointer"
+            aria-expanded={showColumnsDrawer}
+            className="inline-flex items-center gap-1 text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text)] px-2.5 py-1.5 rounded-md hover:bg-[var(--surface-muted)] transition-colors cursor-pointer"
           >
-            <span>{showColumnsDrawer ? 'Hide Schema' : 'Inspect Columns'}</span>
+            <span>{showColumnsDrawer ? 'Hide schema' : 'Inspect schema'}</span>
             {showColumnsDrawer ? (
-              <ChevronUp className="h-3 w-3" />
+              <ChevronUp className="h-3.5 w-3.5" />
             ) : (
-              <ChevronDown className="h-3 w-3" />
+              <ChevronDown className="h-3.5 w-3.5" />
             )}
           </button>
 
           <button
+            type="button"
             onClick={onRemoveDataset}
-            className="inline-flex items-center space-x-1 rounded border border-zinc-200 px-2 py-1 text-xs text-zinc-500 hover:text-rose-600 hover:border-rose-200 transition-colors cursor-pointer"
-            title="Change dataset"
+            className="inline-flex items-center gap-1 rounded-md border border-[var(--border)] px-2.5 py-1.5 text-xs font-medium text-[var(--text-muted)] hover:text-[var(--signal-rose)] hover:border-rose-200 hover:bg-rose-50/50 transition-colors cursor-pointer"
+            title="Remove dataset and upload another"
           >
             <Trash2 className="h-3 w-3" />
             <span>Remove</span>
@@ -84,82 +93,86 @@ export const DatasetOverview: React.FC<DatasetOverviewProps> = ({
         </div>
       </div>
 
-      {/* Compact Metrics Strip */}
-      <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 pt-3 text-xs">
-        <div className="bg-zinc-50/70 rounded-md p-2 border border-zinc-100">
-          <p className="text-[10px] text-zinc-500 uppercase tracking-wider font-mono">Rows</p>
-          <p className="text-sm font-semibold text-zinc-900 font-mono mt-0.5">
+      {/* Hairline-divided Instrument Metrics Strip */}
+      <dl className="grid grid-cols-2 sm:grid-cols-5 divide-y sm:divide-y-0 sm:divide-x divide-[var(--border)] pt-3 text-xs">
+        <div className="py-1.5 sm:pr-4">
+          <dt className="text-[10px] text-[var(--text-muted)] uppercase tracking-wider font-mono">Rows</dt>
+          <dd className="text-sm font-semibold text-[var(--text)] font-mono tabular-nums mt-0.5">
             {Number(dataset.row_count).toLocaleString()}
-          </p>
+          </dd>
         </div>
 
-        <div className="bg-zinc-50/70 rounded-md p-2 border border-zinc-100">
-          <p className="text-[10px] text-zinc-500 uppercase tracking-wider font-mono">Columns</p>
-          <p className="text-sm font-semibold text-zinc-900 font-mono mt-0.5">
+        <div className="py-1.5 sm:px-4">
+          <dt className="text-[10px] text-[var(--text-muted)] uppercase tracking-wider font-mono">Columns</dt>
+          <dd className="text-sm font-semibold text-[var(--text)] font-mono tabular-nums mt-0.5">
             {dataset.column_count}
-          </p>
+          </dd>
         </div>
 
-        <div className="bg-zinc-50/70 rounded-md p-2 border border-zinc-100">
-          <p className="text-[10px] text-zinc-500 uppercase tracking-wider font-mono">Features</p>
-          <p className="text-xs font-medium text-zinc-700 mt-1">
+        <div className="py-1.5 sm:px-4">
+          <dt className="text-[10px] text-[var(--text-muted)] uppercase tracking-wider font-mono">Feature mix</dt>
+          <dd className="text-xs font-medium text-[var(--text)] mt-1 tabular-nums">
             {isLoadingProfile ? (
-              <span className="text-zinc-400 italic">Detecting...</span>
+              <span className="text-[var(--text-muted)] italic">Profiling…</span>
             ) : (
               <span>
-                <strong className="text-zinc-900">{numericCols.length}</strong> num,{' '}
-                <strong className="text-zinc-900">{categoricalCols.length}</strong> cat
-                {datetimeCols.length > 0 && `, ${datetimeCols.length} time`}
+                <strong className="font-mono">{numericCols.length}</strong> num ·{' '}
+                <strong className="font-mono">{categoricalCols.length}</strong> cat
+                {datetimeCols.length > 0 && (
+                  <>
+                    {' '}· <strong className="font-mono">{datetimeCols.length}</strong> time
+                  </>
+                )}
               </span>
             )}
-          </p>
+          </dd>
         </div>
 
-        <div className="bg-zinc-50/70 rounded-md p-2 border border-zinc-100">
-          <p className="text-[10px] text-zinc-500 uppercase tracking-wider font-mono">Duplicates</p>
-          <p className="text-sm font-semibold text-zinc-800 font-mono mt-0.5">
-            {duplicateRows !== undefined ? duplicateRows : '0'}
-          </p>
+        <div className="py-1.5 sm:px-4">
+          <dt className="text-[10px] text-[var(--text-muted)] uppercase tracking-wider font-mono">Duplicate rows</dt>
+          <dd className="text-sm font-semibold text-[var(--text)] font-mono tabular-nums mt-0.5">
+            {duplicateRows !== undefined ? duplicateRows.toLocaleString() : '—'}
+          </dd>
         </div>
 
-        <div className="bg-zinc-50/70 rounded-md p-2 border border-zinc-100 col-span-2 sm:col-span-1">
-          <p className="text-[10px] text-zinc-500 uppercase tracking-wider font-mono">Memory</p>
-          <p className="text-sm font-semibold text-zinc-800 font-mono mt-0.5">
+        <div className="py-1.5 sm:pl-4 col-span-2 sm:col-span-1">
+          <dt className="text-[10px] text-[var(--text-muted)] uppercase tracking-wider font-mono">Memory</dt>
+          <dd className="text-sm font-semibold text-[var(--text)] font-mono tabular-nums mt-0.5">
             {dataset.memory_mb} MB
-          </p>
+          </dd>
         </div>
-      </div>
+      </dl>
 
       {/* Columns List Drawer */}
       {showColumnsDrawer && (
-        <div className="mt-3 pt-3 border-t border-zinc-100">
-          <h4 className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500 mb-2 font-mono">
-            Columns ({dataset.columns.length})
+        <div className="mt-3.5 pt-3.5 border-t border-[var(--border)]">
+          <h4 className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)] mb-2 font-mono">
+            Schema ({dataset.columns.length} columns)
           </h4>
-          <div className="flex flex-wrap gap-1.5 max-h-40 overflow-y-auto p-0.5">
+          <div className="flex flex-wrap gap-1.5 max-h-44 overflow-y-auto p-0.5">
             {profile?.columns
               ? profile.columns.map((col) => (
                   <div
                     key={col.name}
-                    className="inline-flex items-center space-x-1.5 rounded border border-zinc-200 bg-zinc-50 px-2 py-0.5 text-xs text-zinc-800"
+                    className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border)] bg-[var(--bg)] px-2 py-1 text-xs text-[var(--text)]"
                     title={`Type: ${col.dtype} | Nulls: ${col.null_count} (${col.null_percentage}%) | Unique: ${col.unique_count}`}
                   >
-                    <span className="font-mono text-zinc-900">{col.name}</span>
+                    <span className="font-mono text-[11px] font-medium">{col.name}</span>
                     <span
-                      className={`text-[9px] px-1 rounded uppercase font-semibold ${
+                      className={`text-[9px] px-1.5 py-0.2 rounded uppercase font-semibold ${
                         col.category === 'numeric'
-                          ? 'bg-indigo-50 text-indigo-700 border border-indigo-100'
+                          ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
                           : col.category === 'categorical'
-                          ? 'bg-zinc-200 text-zinc-700'
+                          ? 'bg-[var(--surface-muted)] text-[var(--text)]'
                           : col.category === 'datetime'
-                          ? 'bg-emerald-50 text-emerald-700 border border-emerald-100'
-                          : 'bg-zinc-100 text-zinc-600'
+                          ? 'bg-teal-50 text-[var(--signal-teal)] border border-teal-200'
+                          : 'bg-[var(--surface)] text-[var(--text-muted)]'
                       }`}
                     >
                       {col.category}
                     </span>
                     {col.null_percentage > 0 && (
-                      <span className="text-[9px] text-rose-600 font-mono">
+                      <span className="text-[9px] text-[var(--signal-rose)] font-mono tabular-nums">
                         {col.null_percentage}% null
                       </span>
                     )}
@@ -168,7 +181,7 @@ export const DatasetOverview: React.FC<DatasetOverviewProps> = ({
               : dataset.columns.map((colName) => (
                   <span
                     key={colName}
-                    className="inline-block rounded border border-zinc-200 bg-zinc-50 px-2 py-0.5 font-mono text-xs text-zinc-700"
+                    className="inline-block rounded-md border border-[var(--border)] bg-[var(--bg)] px-2 py-1 font-mono text-[11px] text-[var(--text)]"
                   >
                     {colName}
                   </span>
@@ -179,31 +192,31 @@ export const DatasetOverview: React.FC<DatasetOverviewProps> = ({
 
       {/* Data Sample Preview Drawer */}
       {showSampleDrawer && profile?.sample_rows && (
-        <div className="mt-3 pt-3 border-t border-zinc-100">
-          <h4 className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500 mb-2 font-mono">
+        <div className="mt-3.5 pt-3.5 border-t border-[var(--border)]">
+          <h4 className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)] mb-2 font-mono">
             Sample Preview (First 5 Rows)
           </h4>
-          <div className="overflow-x-auto rounded border border-zinc-200">
-            <table className="min-w-full divide-y divide-zinc-200 text-xs">
-              <thead className="bg-zinc-50">
+          <div className="overflow-x-auto rounded-lg border border-[var(--border)]">
+            <table className="min-w-full divide-y divide-[var(--border)] text-xs">
+              <thead className="bg-[var(--surface-muted)]">
                 <tr>
                   {dataset.columns.map((c) => (
                     <th
                       key={c}
-                      className="px-2.5 py-1.5 text-left font-mono font-medium text-zinc-700 whitespace-nowrap text-[11px]"
+                      className="px-3 py-2 text-left font-mono font-semibold text-[var(--text)] whitespace-nowrap text-[11px]"
                     >
                       {c}
                     </th>
                   ))}
                 </tr>
               </thead>
-              <tbody className="divide-y divide-zinc-100 bg-white">
+              <tbody className="divide-y divide-[var(--border)] bg-[var(--surface)]">
                 {profile.sample_rows.slice(0, 5).map((row, idx) => (
-                  <tr key={idx} className="hover:bg-zinc-50/70 font-mono text-[11px]">
+                  <tr key={idx} className="hover:bg-[var(--bg)]/60 font-mono text-[11px] tabular-nums">
                     {dataset.columns.map((c) => (
                       <td
                         key={c}
-                        className="px-2.5 py-1 text-zinc-600 whitespace-nowrap"
+                        className="px-3 py-1.5 text-[var(--text-muted)] whitespace-nowrap"
                       >
                         {row[c] !== null && row[c] !== undefined
                           ? String(row[c])
@@ -217,6 +230,6 @@ export const DatasetOverview: React.FC<DatasetOverviewProps> = ({
           </div>
         </div>
       )}
-    </div>
+    </section>
   );
 };
