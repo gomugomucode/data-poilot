@@ -6,16 +6,21 @@
   :root {
     --bg: #f6f4ef;
     --surface: #ffffff;
+    --surface-subtle: #faf9f6;
     --surface-muted: #efece4;
     --border: #e2ddd3;
     --border-strong: #cdc6b8;
     --text: #15171a;
     --text-muted: #585d66;
     --accent: #0b5fff;
+    --accent-hover: #0748cc;
     --accent-soft: #edf3ff;
     --signal-teal: #0f766e;
+    --signal-teal-soft: #f0fdfa;
     --signal-amber: #b45309;
+    --signal-amber-soft: #fffbeb;
     --signal-rose: #be123c;
+    --signal-rose-soft: #fff1f2;
   }
 
   html {
@@ -46,6 +51,7 @@
   button:focus-visible,
   select:focus-visible,
   input:focus-visible,
+  textarea:focus-visible,
   a:focus-visible {
     outline: 2px solid var(--accent);
     outline-offset: 2px;

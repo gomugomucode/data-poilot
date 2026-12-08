@@ -392,7 +392,7 @@ export const DiscoveryChart: React.FC<DiscoveryChartProps> = ({ spec }) => {
   };
 
   return (
-    <div className="rounded-xl border border-[var(--border)] bg-[var(--bg)]/55 p-3.5 my-3">
+    <div className="rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)] p-3.5 my-3">
       <div className="flex items-center justify-between gap-2 mb-2 px-1">
         <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--text)] min-w-0">
           {getChartIcon()}
@@ -442,6 +442,10 @@ export const DiscoveryChart: React.FC<DiscoveryChartProps> = ({ spec }) => {
             {y_label}
           </text>
         </svg>
+      </div>
+      <div className="mt-1.5 pt-1.5 border-t border-[var(--border)]/60 flex items-center justify-between text-[10px] font-mono text-[var(--text-muted)] px-1">
+        <span>Plotted strictly from computed Python values</span>
+        <span className="hidden sm:inline">{x_label} vs {y_label}</span>
       </div>
     </div>
   );

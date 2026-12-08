@@ -189,7 +189,7 @@ export const DiscoveryReportView: React.FC<DiscoveryReportViewProps> = ({
           <div className="space-y-1 min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
               <span className="inline-block text-[10px] font-mono uppercase tracking-widest text-[var(--accent)] bg-[var(--accent-soft)] px-2 py-0.5 rounded font-semibold">
-                Discovery Report
+                Discovery Research Brief
               </span>
               {isDiscovering && (
                 <span className="no-print inline-flex items-center gap-1.5 rounded-full border border-brand-200 bg-[var(--accent-soft)] px-2.5 py-0.5 text-[10px] font-mono font-semibold text-[var(--accent)] animate-pulse">
@@ -197,7 +197,7 @@ export const DiscoveryReportView: React.FC<DiscoveryReportViewProps> = ({
                 </span>
               )}
               {summary.cached && !isDiscovering && (
-                <span className="no-print inline-flex items-center rounded-full border border-teal-200 bg-teal-50 px-2 py-0.5 text-[10px] font-mono font-semibold text-[var(--signal-teal)]">
+                <span className="no-print inline-flex items-center rounded-full border border-teal-200 bg-[var(--signal-teal-soft)] px-2 py-0.5 text-[10px] font-mono font-semibold text-[var(--signal-teal)]">
                   Using cached results
                 </span>
               )}
@@ -206,15 +206,20 @@ export const DiscoveryReportView: React.FC<DiscoveryReportViewProps> = ({
               </span>
             </div>
             <h2 className="font-display text-xl sm:text-2xl font-bold text-[var(--text)] tracking-tight">
-              Automated Investigation Summary
+              Ranked Discovery Findings
             </h2>
             <p className="text-xs sm:text-sm text-[var(--text-muted)]">
-              Ranked statistical findings verified in Python and synthesized with analytical cautions.
+              Every statistic computed deterministically in Python; interpretations &amp; cautions written strictly against verified IDs.
             </p>
             {executive_summary && (
-              <p className="mt-2 pt-2.5 border-t border-[var(--border)]/70 text-xs sm:text-[13px] text-[var(--text)] leading-relaxed max-w-3xl">
-                {executive_summary}
-              </p>
+              <div className="mt-2.5 rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)] border-l-2 border-l-[var(--accent)] px-4 py-3 max-w-3xl">
+                <span className="block text-[10px] font-mono uppercase tracking-wider text-[var(--accent)] font-semibold mb-1">
+                  Executive Brief
+                </span>
+                <p className="text-xs sm:text-[13px] text-[var(--text)] leading-relaxed">
+                  {executive_summary}
+                </p>
+              </div>
             )}
           </div>
 
@@ -362,9 +367,9 @@ export const DiscoveryReportView: React.FC<DiscoveryReportViewProps> = ({
               onClick={() => setSelectedFilter(cat.id)}
               className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                 active
-                  ? 'bg-[#15171a] text-white'
+                  ? 'bg-[var(--text)] text-white shadow-2xs'
                   : cat.count === 0
-                  ? 'bg-[var(--surface)]/60 text-[var(--text-muted)]/70 border border-[var(--border)] hover:text-[var(--text)]'
+                  ? 'bg-[var(--surface-subtle)] text-[var(--text-muted)]/70 border border-[var(--border)] hover:text-[var(--text)]'
                   : 'bg-[var(--surface)] text-[var(--text-muted)] border border-[var(--border)] hover:text-[var(--text)] hover:bg-[var(--surface-muted)]'
               }`}
             >
@@ -400,7 +405,7 @@ export const DiscoveryReportView: React.FC<DiscoveryReportViewProps> = ({
             <button
               type="button"
               onClick={() => setSelectedFilter('all')}
-              className="rounded-lg bg-[#15171a] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-zinc-800 transition-colors cursor-pointer"
+              className="rounded-lg bg-[var(--text)] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-zinc-800 transition-colors cursor-pointer"
             >
               Show all {findings.length} findings
             </button>

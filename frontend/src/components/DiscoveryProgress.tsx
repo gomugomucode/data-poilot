@@ -107,10 +107,10 @@ export const DiscoveryProgress: React.FC<DiscoveryProgressProps> = ({
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pb-4 border-b border-[var(--border)]">
         <div>
           <div className="text-[10px] font-mono uppercase tracking-widest text-[var(--accent)] font-semibold mb-1">
-            Investigation Running
+            9 Deterministic Sweeps + AI Synthesis
           </div>
           <h3 className="font-display text-lg font-bold text-[var(--text)] tracking-tight">
-            DataPilot is scanning your dataset
+            Building your discovery brief
           </h3>
         </div>
         <div className="flex items-center gap-2 self-start sm:self-auto">
@@ -150,8 +150,12 @@ export const DiscoveryProgress: React.FC<DiscoveryProgressProps> = ({
           return (
             <li
               key={stage.id}
-              className={`py-2 flex items-center gap-3 text-xs transition-opacity duration-200 ${
-                isPending ? 'opacity-40' : 'opacity-100'
+              className={`py-2 px-2.5 rounded-lg flex items-center gap-3 text-xs transition-all duration-200 ${
+                isCurrent
+                  ? 'bg-[var(--accent-soft)]/50'
+                  : isPending
+                  ? 'opacity-40'
+                  : 'opacity-100'
               }`}
             >
               <div className="shrink-0">
