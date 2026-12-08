@@ -24,7 +24,7 @@
     @apply antialiased font-sans min-h-screen selection:bg-brand-100 selection:text-brand-900;
   }
 
-  h1, h2, h3, .font-display {
+  h1, h2, h3 {
     @apply font-display;
   }
 

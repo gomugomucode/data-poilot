@@ -14,26 +14,25 @@ export const DiscoveryChart: React.FC<DiscoveryChartProps> = ({ spec }) => {
   const { chart_type, title, x_label, y_label, x_key, y_key, data } = spec;
 
   const width = 560;
-  const height = 230;
+  const height = 220;
   const padLeft = 60;
-  const padRight = 30;
-  const padTop = 28;
-  const padBottom = 48;
+  const padRight = 28;
+  const padTop = 24;
+  const padBottom = 46;
   const plotWidth = width - padLeft - padRight;
   const plotHeight = height - padTop - padBottom;
 
   const getChartIcon = () => {
     switch (chart_type) {
       case 'scatter':
-        return <ScatterIcon className="h-3.5 w-3.5 text-sky-500" />;
+        return <ScatterIcon className="h-3.5 w-3.5 text-[#0f766e]" />;
       case 'line':
-        return <LineIcon className="h-3.5 w-3.5 text-indigo-500" />;
+        return <LineIcon className="h-3.5 w-3.5 text-[#0b5fff]" />;
       default:
-        return <BarChart3 className="h-3.5 w-3.5 text-indigo-500" />;
+        return <BarChart3 className="h-3.5 w-3.5 text-[#0b5fff]" />;
     }
   };
 
-  // Render Scatter
   const renderScatter = () => {
     const validPoints = data
       .map((d) => ({ x: Number(d[x_key]), y: Number(d[y_key]) }))
@@ -66,16 +65,15 @@ export const DiscoveryChart: React.FC<DiscoveryChartProps> = ({ spec }) => {
             y1={gy}
             x2={padLeft + plotWidth}
             y2={gy}
-            stroke="currentColor"
+            stroke="#e2ddd3"
             strokeDasharray="3,3"
-            className="text-zinc-200"
           />
           <text
             x={padLeft - 8}
             y={gy + 4}
             textAnchor="end"
             fontSize="10"
-            className="fill-zinc-400 font-mono"
+            className="fill-[#585d66] font-mono"
           >
             {valY >= 100 ? Math.round(valY) : valY.toFixed(1)}
           </text>
@@ -91,16 +89,15 @@ export const DiscoveryChart: React.FC<DiscoveryChartProps> = ({ spec }) => {
             y1={padTop}
             x2={gx}
             y2={padTop + plotHeight}
-            stroke="currentColor"
+            stroke="#e2ddd3"
             strokeDasharray="3,3"
-            className="text-zinc-200"
           />
           <text
             x={gx}
             y={padTop + plotHeight + 16}
             textAnchor="middle"
             fontSize="10"
-            className="fill-zinc-400 font-mono"
+            className="fill-[#585d66] font-mono"
           >
             {valX >= 100 ? Math.round(valX) : valX.toFixed(1)}
           </text>
@@ -117,7 +114,9 @@ export const DiscoveryChart: React.FC<DiscoveryChartProps> = ({ spec }) => {
           cx={cx}
           cy={cy}
           r="3.2"
-          className="fill-sky-500 opacity-80 hover:opacity-100 hover:r-4 transition-all"
+          fill="#0f766e"
+          fillOpacity="0.72"
+          className="hover:fill-opacity-100 transition-opacity"
         >
           <title>{`${x_label}: ${p.x}, ${y_label}: ${p.y}`}</title>
         </circle>
@@ -132,7 +131,6 @@ export const DiscoveryChart: React.FC<DiscoveryChartProps> = ({ spec }) => {
     );
   };
 
-  // Render Bar
   const renderBar = () => {
     const items = data
       .map((d) => ({
@@ -160,16 +158,15 @@ export const DiscoveryChart: React.FC<DiscoveryChartProps> = ({ spec }) => {
             y1={gy}
             x2={padLeft + plotWidth}
             y2={gy}
-            stroke="currentColor"
+            stroke="#e2ddd3"
             strokeDasharray="3,3"
-            className="text-zinc-200"
           />
           <text
             x={padLeft - 8}
             y={gy + 4}
             textAnchor="end"
             fontSize="10"
-            className="fill-zinc-400 font-mono"
+            className="fill-[#585d66] font-mono"
           >
             {valY >= 100 ? Math.round(valY) : valY.toFixed(1)}
           </text>
@@ -185,15 +182,14 @@ export const DiscoveryChart: React.FC<DiscoveryChartProps> = ({ spec }) => {
         y1={baseY}
         x2={padLeft + plotWidth}
         y2={baseY}
-        stroke="currentColor"
+        stroke="#cdc6b8"
         strokeWidth="1.2"
-        className="text-zinc-300"
       />
     );
 
     const n = items.length;
     const slotWidth = plotWidth / n;
-    const barWidth = Math.min(46, Math.max(14, slotWidth * 0.65));
+    const barWidth = Math.min(44, Math.max(14, slotWidth * 0.62));
 
     const bars = items.map((item, i) => {
       const barX = padLeft + i * slotWidth + (slotWidth - barWidth) / 2;
@@ -210,8 +206,9 @@ export const DiscoveryChart: React.FC<DiscoveryChartProps> = ({ spec }) => {
             y={barY}
             width={barWidth}
             height={barH}
-            rx="3"
-            className="fill-indigo-600 hover:fill-indigo-500 transition-colors"
+            rx="4"
+            fill="#0b5fff"
+            className="hover:fill-[#0748cc] transition-colors"
           >
             <title>{`${item.cat}: ${item.val}`}</title>
           </rect>
@@ -219,9 +216,9 @@ export const DiscoveryChart: React.FC<DiscoveryChartProps> = ({ spec }) => {
             x={barX + barWidth / 2}
             y={labelY}
             textAnchor="middle"
-            fontSize="10.5"
+            fontSize="10"
             fontWeight="600"
-            className="fill-zinc-700 font-mono"
+            className="fill-[#15171a] font-mono"
           >
             {item.val}
           </text>
@@ -230,7 +227,7 @@ export const DiscoveryChart: React.FC<DiscoveryChartProps> = ({ spec }) => {
             y={padTop + plotHeight + 17}
             textAnchor="middle"
             fontSize="10"
-            className="fill-zinc-500"
+            className="fill-[#585d66]"
           >
             {catLabel}
           </text>
@@ -246,7 +243,6 @@ export const DiscoveryChart: React.FC<DiscoveryChartProps> = ({ spec }) => {
     );
   };
 
-  // Render Line
   const renderLine = () => {
     const items = data
       .map((d) => ({
@@ -275,16 +271,15 @@ export const DiscoveryChart: React.FC<DiscoveryChartProps> = ({ spec }) => {
             y1={gy}
             x2={padLeft + plotWidth}
             y2={gy}
-            stroke="currentColor"
+            stroke="#e2ddd3"
             strokeDasharray="3,3"
-            className="text-zinc-200"
           />
           <text
             x={padLeft - 8}
             y={gy + 4}
             textAnchor="end"
             fontSize="10"
-            className="fill-zinc-400 font-mono"
+            className="fill-[#585d66] font-mono"
           >
             {valY >= 100 ? Math.round(valY) : valY.toFixed(1)}
           </text>
@@ -321,7 +316,9 @@ export const DiscoveryChart: React.FC<DiscoveryChartProps> = ({ spec }) => {
             cx={pt.x}
             cy={pt.y}
             r="3.8"
-            className="fill-indigo-600 stroke-white stroke-2"
+            fill="#0b5fff"
+            stroke="#ffffff"
+            strokeWidth="2"
           >
             <title>{`${pt.label}: ${pt.val}`}</title>
           </circle>
@@ -333,7 +330,7 @@ export const DiscoveryChart: React.FC<DiscoveryChartProps> = ({ spec }) => {
                 textAnchor="middle"
                 fontSize="10"
                 fontWeight="600"
-                className="fill-zinc-700 font-mono"
+                className="fill-[#15171a] font-mono"
               >
                 {pt.val}
               </text>
@@ -342,7 +339,7 @@ export const DiscoveryChart: React.FC<DiscoveryChartProps> = ({ spec }) => {
                 y={padTop + plotHeight + 17}
                 textAnchor="middle"
                 fontSize="10"
-                className="fill-zinc-500"
+                className="fill-[#585d66]"
               >
                 {segLabel}
               </text>
@@ -355,15 +352,14 @@ export const DiscoveryChart: React.FC<DiscoveryChartProps> = ({ spec }) => {
     return (
       <>
         {gridLines}
-        <path d={areaD} className="fill-indigo-50/60" />
+        <path d={areaD} fill="#0b5fff" fillOpacity="0.08" />
         <path
           d={lineD}
           fill="none"
-          stroke="currentColor"
+          stroke="#0b5fff"
           strokeWidth="2.5"
           strokeLinecap="round"
           strokeLinejoin="round"
-          className="text-indigo-600"
         />
         {points}
       </>
@@ -371,19 +367,21 @@ export const DiscoveryChart: React.FC<DiscoveryChartProps> = ({ spec }) => {
   };
 
   return (
-    <div className="rounded-xl border border-zinc-200/90 bg-zinc-50/70 p-3.5 my-3.5 shadow-2xs">
-      <div className="flex items-center justify-between mb-2 px-1">
-        <div className="flex items-center space-x-1.5 text-xs font-semibold text-zinc-800">
+    <div className="rounded-xl border border-[var(--border)] bg-[var(--bg)]/55 p-3.5 my-3">
+      <div className="flex items-center justify-between gap-2 mb-2 px-1">
+        <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--text)] min-w-0">
           {getChartIcon()}
-          <span>{title}</span>
+          <span className="truncate">{title}</span>
         </div>
-        <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 border border-indigo-200/60">
+        <span className="text-[10px] font-mono uppercase tracking-wider px-2 py-0.5 rounded bg-[var(--surface)] text-[var(--text-muted)] border border-[var(--border)] shrink-0">
           {chart_type}
         </span>
       </div>
 
       <div className="w-full overflow-hidden">
         <svg
+          role="img"
+          aria-label={title}
           viewBox={`0 0 ${width} ${height}`}
           className="w-full h-auto max-h-56 block"
           preserveAspectRatio="xMidYMid meet"
@@ -392,14 +390,13 @@ export const DiscoveryChart: React.FC<DiscoveryChartProps> = ({ spec }) => {
           {chart_type === 'bar' && renderBar()}
           {chart_type === 'line' && renderLine()}
 
-          {/* Axis Labels */}
           <text
             x={padLeft + plotWidth / 2}
             y={height - 8}
             textAnchor="middle"
             fontSize="10.5"
             fontWeight="600"
-            className="fill-zinc-500"
+            className="fill-[#585d66]"
           >
             {x_label}
           </text>
@@ -409,7 +406,7 @@ export const DiscoveryChart: React.FC<DiscoveryChartProps> = ({ spec }) => {
             textAnchor="middle"
             fontSize="10.5"
             fontWeight="600"
-            className="fill-zinc-500"
+            className="fill-[#585d66]"
             transform={`rotate(-90 14 ${padTop + plotHeight / 2})`}
           >
             {y_label}

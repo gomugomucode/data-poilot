@@ -40,45 +40,50 @@ export const DiscoveryCard: React.FC<DiscoveryCardProps> = ({
     rank_reason,
   } = finding;
 
-  // Category Configuration
   const getTypeBadge = (cat: string) => {
     switch (cat) {
       case 'correlation':
         return {
-          label: 'Strong relationship',
+          label: 'Correlation',
           icon: TrendingUp,
-          badge: 'bg-zinc-100 text-zinc-800 border-zinc-200',
+          badge: 'bg-[var(--accent-soft)] text-[var(--accent)] border-brand-200',
         };
       case 'group_difference':
         return {
           label: 'Group difference',
           icon: GitCompare,
-          badge: 'bg-zinc-100 text-zinc-800 border-zinc-200',
+          badge: 'bg-teal-50 text-[var(--signal-teal)] border-teal-200',
+        };
+      case 'category_numeric':
+        return {
+          label: 'Category spread',
+          icon: GitCompare,
+          badge: 'bg-teal-50 text-[var(--signal-teal)] border-teal-200',
         };
       case 'time_pattern':
         return {
           label: 'Time pattern',
           icon: Clock,
-          badge: 'bg-zinc-100 text-zinc-800 border-zinc-200',
+          badge: 'bg-[var(--accent-soft)] text-[var(--accent)] border-brand-200',
         };
       case 'interaction':
         return {
           label: 'Interaction',
           icon: Layers,
-          badge: 'bg-zinc-100 text-zinc-800 border-zinc-200',
+          badge: 'bg-sky-50 text-sky-800 border-sky-200',
         };
       case 'data_quality':
       case 'anomaly':
         return {
           label: 'Data quality',
           icon: AlertTriangle,
-          badge: 'bg-amber-50 text-amber-900 border-amber-200',
+          badge: 'bg-amber-50 text-[var(--signal-amber)] border-amber-200',
         };
       default:
         return {
           label: cat.replace('_', ' '),
           icon: TrendingUp,
-          badge: 'bg-zinc-100 text-zinc-800 border-zinc-200',
+          badge: 'bg-[var(--bg)] text-[var(--text)] border-[var(--border)]',
         };
     }
   };
@@ -86,7 +91,6 @@ export const DiscoveryCard: React.FC<DiscoveryCardProps> = ({
   const typeConfig = getTypeBadge(type);
   const TypeIcon = typeConfig.icon;
 
-  // Python-computed evidence narrative
   const pythonEvidenceText =
     evidence?.description ||
     (type === 'correlation'
@@ -109,7 +113,6 @@ export const DiscoveryCard: React.FC<DiscoveryCardProps> = ({
           columns || []
         ).join(', ')}.`);
 
-  // Structured key-value technical metrics
   const technicalEntries = Object.entries({
     ...metric,
     discovery_score: discovery_score ? `${discovery_score} / 100` : undefined,
@@ -125,6 +128,7 @@ export const DiscoveryCard: React.FC<DiscoveryCardProps> = ({
       metric,
       statistical_evidence: evidence,
       discovery_score,
+      rank_reason,
     },
     null,
     2
@@ -137,32 +141,36 @@ export const DiscoveryCard: React.FC<DiscoveryCardProps> = ({
   };
 
   return (
-    <div className="w-full rounded-xl border border-zinc-200 bg-white p-4 sm:p-5 shadow-2xs hover:border-zinc-300 transition-all">
-      {/* Top Meta Line: Type + Columns */}
-      <div className="flex flex-wrap items-center justify-between gap-2 pb-2">
-        <div className="flex items-center space-x-2">
+    <article className="w-full rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 sm:p-6 shadow-2xs hover:border-[var(--border-strong)] transition-colors">
+      {/* Top Meta Line: Rank + Type + Columns */}
+      <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5">
+        <div className="flex items-center gap-2 flex-wrap">
+          <span className="font-mono text-xs font-bold tabular-nums text-[var(--text-muted)]">
+            #{String(orderNumber).padStart(2, '0')}
+          </span>
+
           <span
-            className={`inline-flex items-center space-x-1 rounded px-2 py-0.5 text-[11px] font-medium border ${typeConfig.badge}`}
+            className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-semibold border ${typeConfig.badge}`}
           >
-            <TypeIcon className="h-3 w-3 mr-0.5" />
-            <span>#{orderNumber} {typeConfig.label}</span>
+            <TypeIcon className="h-3 w-3" />
+            <span>{typeConfig.label}</span>
           </span>
 
           {importance === 'high' && (
-            <span className="text-[10px] font-mono text-zinc-500 uppercase tracking-wider">
+            <span className="text-[10px] font-mono uppercase tracking-wider font-semibold text-[var(--text-muted)] bg-[var(--bg)] border border-[var(--border)] rounded px-1.5 py-0.5">
               High priority
             </span>
           )}
         </div>
 
         {columns && columns.length > 0 && (
-          <div className="flex items-center space-x-1 font-mono text-xs text-zinc-500">
+          <div className="flex flex-wrap items-center gap-1 font-mono text-[11px] text-[var(--text-muted)]">
             {columns.map((c, i) => (
               <React.Fragment key={c}>
-                <span className="bg-zinc-100 rounded px-1.5 py-0.2 text-zinc-800">
+                <span className="bg-[var(--bg)] border border-[var(--border)] rounded px-1.5 py-0.5 text-[var(--text)]">
                   {c}
                 </span>
-                {i < columns.length - 1 && <span>↔</span>}
+                {i < columns.length - 1 && <span aria-hidden="true">×</span>}
               </React.Fragment>
             ))}
           </div>
@@ -170,35 +178,35 @@ export const DiscoveryCard: React.FC<DiscoveryCardProps> = ({
       </div>
 
       {/* Finding Title */}
-      <h3 className="text-sm sm:text-base font-semibold text-zinc-950 tracking-tight">
+      <h3 className="font-display text-base sm:text-lg font-bold text-[var(--text)] tracking-tight leading-snug">
         {title}
       </h3>
 
-      {/* Primary Metric Callout */}
-      <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 my-2.5 py-1.5 px-3 bg-zinc-50 rounded-md border border-zinc-100 text-xs">
+      {/* Left-accented Key Metric Strip */}
+      <div className="flex flex-wrap items-baseline gap-x-5 gap-y-1.5 my-3 py-2 px-3.5 bg-[var(--bg)] border-l-2 border-l-[var(--accent)] rounded-r-lg text-xs">
         {type === 'correlation' && (
           <>
             <div>
-              <span className="text-zinc-500 text-[11px]">Metric:</span>{' '}
-              <strong className="text-zinc-950 font-mono font-semibold text-sm">
-                r = {metric.correlation}
+              <span className="text-[var(--text-muted)] text-[11px]">Pearson r:</span>{' '}
+              <strong className="text-[var(--text)] font-mono font-bold text-sm tabular-nums">
+                {metric.correlation}
               </strong>
             </div>
             <div>
-              <span className="text-zinc-500 text-[11px]">Direction:</span>{' '}
-              <span className="text-zinc-800 font-medium">
+              <span className="text-[var(--text-muted)] text-[11px]">Direction:</span>{' '}
+              <span className="text-[var(--text)] font-semibold">
                 {metric.direction || 'Positive'}
               </span>
             </div>
             <div>
-              <span className="text-zinc-500 text-[11px]">Strength:</span>{' '}
-              <span className="text-zinc-800 font-medium">
+              <span className="text-[var(--text-muted)] text-[11px]">Strength:</span>{' '}
+              <span className="text-[var(--text)] font-semibold">
                 {metric.strength || 'Strong'}
               </span>
             </div>
             <div>
-              <span className="text-zinc-500 text-[11px]">Sample:</span>{' '}
-              <span className="text-zinc-700 font-mono">
+              <span className="text-[var(--text-muted)] text-[11px]">Sample:</span>{' '}
+              <span className="text-[var(--text)] font-mono tabular-nums">
                 {metric.sample_size
                   ? Number(metric.sample_size).toLocaleString()
                   : '—'}
@@ -210,27 +218,27 @@ export const DiscoveryCard: React.FC<DiscoveryCardProps> = ({
         {type === 'group_difference' && (
           <>
             <div>
-              <span className="text-zinc-500 text-[11px]">Subgroup:</span>{' '}
-              <strong className="text-zinc-950 font-semibold">
+              <span className="text-[var(--text-muted)] text-[11px]">Subgroup:</span>{' '}
+              <strong className="text-[var(--text)] font-semibold">
                 {metric.group}
               </strong>
             </div>
             <div>
-              <span className="text-zinc-500 text-[11px]">Difference:</span>{' '}
-              <strong className="text-emerald-700 font-mono font-semibold text-sm">
+              <span className="text-[var(--text-muted)] text-[11px]">Difference:</span>{' '}
+              <strong className="text-[var(--signal-teal)] font-mono font-bold text-sm tabular-nums">
                 {metric.percentage_difference > 0 ? '+' : ''}
                 {metric.percentage_difference}%
               </strong>
             </div>
             <div>
-              <span className="text-zinc-500 text-[11px]">Group Avg:</span>{' '}
-              <span className="text-zinc-800 font-mono">
+              <span className="text-[var(--text-muted)] text-[11px]">Group Avg:</span>{' '}
+              <span className="text-[var(--text)] font-mono tabular-nums">
                 {metric.group_mean}
               </span>
             </div>
             <div>
-              <span className="text-zinc-500 text-[11px]">Population Avg:</span>{' '}
-              <span className="text-zinc-800 font-mono">
+              <span className="text-[var(--text-muted)] text-[11px]">Overall Avg:</span>{' '}
+              <span className="text-[var(--text)] font-mono tabular-nums">
                 {metric.overall_mean}
               </span>
             </div>
@@ -240,28 +248,28 @@ export const DiscoveryCard: React.FC<DiscoveryCardProps> = ({
         {type === 'time_pattern' && (
           <>
             <div>
-              <span className="text-zinc-500 text-[11px]">Dimension:</span>{' '}
-              <strong className="text-zinc-900 font-medium capitalize">
+              <span className="text-[var(--text-muted)] text-[11px]">Unit:</span>{' '}
+              <strong className="text-[var(--text)] font-semibold capitalize">
                 {metric.temporal_unit || 'Time'}
               </strong>
             </div>
             <div>
-              <span className="text-zinc-500 text-[11px]">Peak:</span>{' '}
-              <strong className="text-emerald-800 font-medium">
+              <span className="text-[var(--text-muted)] text-[11px]">Peak:</span>{' '}
+              <strong className="text-[var(--signal-teal)] font-mono font-semibold tabular-nums">
                 {metric.peak_segment} ({metric.peak_mean})
               </strong>
             </div>
             <div>
-              <span className="text-zinc-500 text-[11px]">Trough:</span>{' '}
-              <span className="text-zinc-700">
+              <span className="text-[var(--text-muted)] text-[11px]">Trough:</span>{' '}
+              <span className="text-[var(--text)] font-mono tabular-nums">
                 {metric.trough_segment} ({metric.trough_mean})
               </span>
             </div>
             <div>
-              <span className="text-zinc-500 text-[11px]">Cycle Spread:</span>{' '}
-              <span className="text-indigo-700 font-mono font-medium">
+              <span className="text-[var(--text-muted)] text-[11px]">Spread:</span>{' '}
+              <strong className="text-[var(--accent)] font-mono font-bold tabular-nums">
                 +{metric.spread_percentage}%
-              </span>
+              </strong>
             </div>
           </>
         )}
@@ -269,20 +277,20 @@ export const DiscoveryCard: React.FC<DiscoveryCardProps> = ({
         {type === 'interaction' && (
           <>
             <div>
-              <span className="text-zinc-500 text-[11px]">Factors:</span>{' '}
-              <strong className="text-zinc-900">
+              <span className="text-[var(--text-muted)] text-[11px]">Factors:</span>{' '}
+              <strong className="text-[var(--text)] font-semibold">
                 {(columns || []).slice(0, 2).join(' × ')}
               </strong>
             </div>
             <div>
-              <span className="text-zinc-500 text-[11px]">Effect Ratio:</span>{' '}
-              <strong className="text-indigo-700 font-mono">
+              <span className="text-[var(--text-muted)] text-[11px]">Effect Ratio:</span>{' '}
+              <strong className="text-[var(--accent)] font-mono font-bold tabular-nums">
                 {metric.interaction_effect_ratio}
               </strong>
             </div>
             <div>
-              <span className="text-zinc-500 text-[11px]">Deviation:</span>{' '}
-              <span className="text-zinc-800 font-mono">
+              <span className="text-[var(--text-muted)] text-[11px]">Max Deviation:</span>{' '}
+              <span className="text-[var(--text)] font-mono tabular-nums">
                 {metric.max_deviation}
               </span>
             </div>
@@ -290,33 +298,31 @@ export const DiscoveryCard: React.FC<DiscoveryCardProps> = ({
         )}
 
         {type === 'data_quality' && (
-          <>
-            <div>
-              <span className="text-zinc-500 text-[11px]">Audit:</span>{' '}
-              <strong className="text-amber-800 font-medium">
-                {metric.missing_percentage
-                  ? `${metric.missing_percentage}% Missing`
-                  : metric.is_exact_duplicate
-                  ? '100% Identical Column'
-                  : metric.unique_count === 1
-                  ? 'Constant Column (0 variance)'
-                  : 'Outliers detected'}
-              </strong>
-            </div>
-          </>
+          <div>
+            <span className="text-[var(--text-muted)] text-[11px]">Audit signal:</span>{' '}
+            <strong className="text-[var(--signal-amber)] font-semibold">
+              {metric.missing_percentage
+                ? `${metric.missing_percentage}% Missing values`
+                : metric.is_exact_duplicate
+                ? '100% Identical duplicate columns'
+                : metric.unique_count === 1
+                ? 'Constant column (zero variance)'
+                : `${metric.outlier_count ?? ''} Extreme outliers (${metric.outlier_percentage ?? ''}%)`}
+            </strong>
+          </div>
         )}
 
         {type === 'category_numeric' && (
           <>
             <div>
-              <span className="text-zinc-500 text-[11px]">Max Spread:</span>{' '}
-              <strong className="text-zinc-950 font-mono">
+              <span className="text-[var(--text-muted)] text-[11px]">Max Spread:</span>{' '}
+              <strong className="text-[var(--text)] font-mono font-bold tabular-nums">
                 {metric.spread}
               </strong>
             </div>
             <div>
-              <span className="text-zinc-500 text-[11px]">Ratio:</span>{' '}
-              <span className="text-zinc-800 font-mono">
+              <span className="text-[var(--text-muted)] text-[11px]">Relative Spread:</span>{' '}
+              <span className="text-[var(--text)] font-mono font-semibold tabular-nums">
                 {metric.relative_spread_ratio}σ
               </span>
             </div>
@@ -324,49 +330,60 @@ export const DiscoveryCard: React.FC<DiscoveryCardProps> = ({
         )}
       </div>
 
-      {/* Evidence-Based Discovery Chart */}
+      {/* Deterministic Chart */}
       <DiscoveryChart spec={finding.visualization} />
 
-      {/* Trust Separation: AI Explanation vs Calculated Evidence */}
-      <div className="space-y-2 my-2.5 text-xs">
-        {/* Box 1: Explained by AI */}
-        <div className="rounded-md border border-zinc-200 bg-white p-3">
-          <div className="text-[10px] font-mono uppercase tracking-wider text-zinc-500 mb-1 font-semibold">
-            Explained by AI
-          </div>
-          <p className="text-zinc-800 leading-relaxed">
-            {explanation}
-          </p>
-        </div>
-
-        {/* Box 2: Calculated by DataPilot */}
-        <div className="rounded-md border border-zinc-200 bg-zinc-50/70 p-3">
-          <div className="text-[10px] font-mono uppercase tracking-wider text-zinc-500 mb-1 font-semibold">
-            Calculated by DataPilot (Python / Pandas)
-          </div>
-          <p className="text-zinc-700 font-mono text-[11px] leading-relaxed">
-            {pythonEvidenceText}
-          </p>
-        </div>
-
-        {/* Caution (if applicable) */}
-        {caution && (
-          <div className="rounded-md border border-amber-200 bg-amber-50/60 p-2.5 text-xs text-amber-900">
-            <span className="font-semibold text-[10px] font-mono uppercase tracking-wider block mb-0.5 text-amber-800">
-              Analytical Caution
-            </span>
-            <p className="text-amber-800/90 text-[11px] leading-relaxed">
-              {caution}
+      {/* Trust Split: AI Narrative vs Python Proof (hairline columns, no card soup) */}
+      <div className="mt-4 pt-4 border-t border-[var(--border)] grid grid-cols-1 md:grid-cols-2 gap-4 md:gap-6 text-xs">
+        {/* Left: AI Explanation + Caution */}
+        <div className="space-y-2.5">
+          <div>
+            <div className="text-[10px] font-mono uppercase tracking-wider text-[var(--accent)] font-semibold mb-1">
+              Interpreted by AI
+            </div>
+            <p className="text-[var(--text)] leading-relaxed text-[13px]">
+              {explanation}
             </p>
           </div>
-        )}
+
+          {caution && (
+            <div className="border-l-2 border-l-[var(--signal-amber)] pl-3 py-0.5">
+              <span className="text-[10px] font-mono uppercase tracking-wider font-semibold text-[var(--signal-amber)] block">
+                Analytical Caution
+              </span>
+              <p className="text-[var(--text-muted)] text-[11px] leading-relaxed mt-0.5">
+                {caution}
+              </p>
+            </div>
+          )}
+        </div>
+
+        {/* Right: Python Evidence + Rank Reason */}
+        <div className="md:border-l md:border-[var(--border)] md:pl-6 space-y-2">
+          <div className="text-[10px] font-mono uppercase tracking-wider text-[var(--text-muted)] font-semibold">
+            Calculated by DataPilot (Python / Pandas)
+          </div>
+          <p className="text-[var(--text-muted)] font-mono text-[11px] leading-relaxed tabular-nums">
+            {pythonEvidenceText}
+          </p>
+          {rank_reason && (
+            <p className="text-[11px] text-[var(--text-muted)] pt-1">
+              <span className="font-mono uppercase text-[9px] tracking-wider text-[var(--text-muted)] mr-1.5">
+                Ranking:
+              </span>
+              <span>{rank_reason}</span>
+            </p>
+          )}
+        </div>
       </div>
 
       {/* Technical Evidence Drawer */}
-      <div className="pt-2 border-t border-zinc-100 mt-2">
+      <div className="pt-3 border-t border-[var(--border)] mt-4">
         <button
+          type="button"
           onClick={() => setIsEvidenceExpanded(!isEvidenceExpanded)}
-          className="inline-flex items-center space-x-1 text-xs font-medium text-zinc-600 hover:text-zinc-950 transition-colors cursor-pointer py-0.5"
+          aria-expanded={isEvidenceExpanded}
+          className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--text-muted)] hover:text-[var(--text)] transition-colors cursor-pointer py-0.5"
         >
           {isEvidenceExpanded ? (
             <ChevronUp className="h-3.5 w-3.5" />
@@ -374,28 +391,30 @@ export const DiscoveryCard: React.FC<DiscoveryCardProps> = ({
             <ChevronDown className="h-3.5 w-3.5" />
           )}
           <span>
-            {isEvidenceExpanded ? 'Hide technical evidence' : 'Show technical evidence'}
+            {isEvidenceExpanded ? 'Hide technical evidence' : 'Inspect technical evidence'}
           </span>
         </button>
 
         {isEvidenceExpanded && (
-          <div className="mt-2.5 rounded-lg border border-zinc-200 bg-zinc-50 p-3.5 text-xs">
-            <div className="flex items-center justify-between pb-2 mb-2.5 border-b border-zinc-200 text-zinc-500 text-[11px] font-mono">
-              <span>Finding ID: {id}</span>
-              <div className="flex items-center space-x-2">
+          <div className="mt-3 rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3.5 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-2 mb-2.5 border-b border-[var(--border)] text-[var(--text-muted)] text-[11px] font-mono">
+              <span>Candidate ID: {id}</span>
+              <div className="flex items-center gap-3">
                 <button
+                  type="button"
                   onClick={() => setShowRawJson(!showRawJson)}
-                  className="hover:text-zinc-900 underline cursor-pointer"
+                  className="hover:text-[var(--text)] underline underline-offset-2 cursor-pointer"
                 >
-                  {showRawJson ? 'Structured view' : 'Raw result'}
+                  {showRawJson ? 'Structured view' : 'Raw JSON'}
                 </button>
                 <button
+                  type="button"
                   onClick={handleCopyJson}
-                  className="inline-flex items-center space-x-1 hover:text-zinc-900 cursor-pointer ml-2"
-                  title="Copy payload"
+                  className="inline-flex items-center gap-1 hover:text-[var(--text)] cursor-pointer"
+                  title="Copy JSON payload"
                 >
                   {hasCopied ? (
-                    <Check className="h-3 w-3 text-emerald-600" />
+                    <Check className="h-3 w-3 text-[var(--signal-teal)]" />
                   ) : (
                     <Copy className="h-3 w-3" />
                   )}
@@ -405,15 +424,20 @@ export const DiscoveryCard: React.FC<DiscoveryCardProps> = ({
             </div>
 
             {showRawJson ? (
-              <pre className="overflow-x-auto text-[11px] text-zinc-800 bg-white p-2.5 rounded border border-zinc-200 font-mono max-h-48 leading-relaxed">
+              <pre className="overflow-x-auto text-[11px] text-[var(--text)] bg-[var(--surface)] p-3 rounded-lg border border-[var(--border)] font-mono max-h-52 leading-relaxed">
                 {rawJsonPayload}
               </pre>
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1.5 text-[11px] font-mono">
                 {technicalEntries.map(([k, v]) => (
-                  <div key={k} className="flex justify-between py-0.5 border-b border-zinc-200/60">
-                    <span className="text-zinc-500">{k}:</span>
-                    <span className="text-zinc-900 font-semibold">{String(v)}</span>
+                  <div
+                    key={k}
+                    className="flex justify-between gap-3 py-1 border-b border-[var(--border)]/70"
+                  >
+                    <span className="text-[var(--text-muted)] shrink-0">{k}:</span>
+                    <span className="text-[var(--text)] font-semibold text-right break-words tabular-nums">
+                      {String(v)}
+                    </span>
                   </div>
                 ))}
               </div>
@@ -421,6 +445,6 @@ export const DiscoveryCard: React.FC<DiscoveryCardProps> = ({
           </div>
         )}
       </div>
-    </div>
+    </article>
   );
 };

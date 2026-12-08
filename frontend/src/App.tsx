@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Header } from './components/Header';
+import { Header, type WorkflowPhase } from './components/Header';
 import { UploadZone } from './components/UploadZone';
 import { DatasetOverview } from './components/DatasetOverview';
 import { DiscoveryCTA } from './components/DiscoveryCTA';
@@ -27,8 +27,8 @@ export function App() {
   const [profile, setProfile] = useState<ProfileReport | null>(null);
   const [isLoadingProfile, setIsLoadingProfile] = useState(false);
 
-  // Discovery state
-  const [maxFindings, setMaxFindings] = useState<number>(5);
+  // Discovery state (8–12 recommended sweet spot)
+  const [maxFindings, setMaxFindings] = useState<number>(8);
   const [discoveryReport, setDiscoveryReport] = useState<DiscoveryResponse | null>(null);
 
   // Errors
@@ -82,7 +82,7 @@ export function App() {
       setStep('idle');
       setUploadError(
         err.message ||
-          'Failed to parse or upload the CSV file. Please ensure it is a valid format.'
+          'Failed to parse or upload the file. Please ensure it is a valid CSV or Excel spreadsheet.'
       );
     }
   };
@@ -117,16 +117,24 @@ export function App() {
     setStep('idle');
   };
 
+  const workflowPhase: WorkflowPhase =
+    step === 'idle' || step === 'uploading'
+      ? 'upload'
+      : step === 'ready'
+      ? 'inspect'
+      : 'discover';
+
   return (
-    <div className="min-h-screen flex flex-col bg-zinc-50 text-zinc-900 font-sans selection:bg-zinc-200">
+    <div className="min-h-screen flex flex-col bg-[var(--bg)] text-[var(--text)] font-sans">
       <Header
         health={health}
         healthLoading={healthLoading}
         hasActiveDataset={!!dataset}
         onReset={handleReset}
+        phase={workflowPhase}
       />
 
-      <main className="flex-1 max-w-4xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-8">
+      <main className="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-8">
         {/* Step: IDLE (Upload zone) */}
         {step === 'idle' && (
           <UploadZone
@@ -184,7 +192,9 @@ export function App() {
           <div className="space-y-4">
             <DiscoveryReportView
               report={discoveryReport}
-              onRunAgain={() => handleDiscover(maxFindings)}
+              maxFindings={maxFindings}
+              onMaxFindingsChange={setMaxFindings}
+              onRunAgain={(count) => handleDiscover(count)}
               onReset={handleReset}
             />
           </div>
@@ -215,10 +225,10 @@ export function App() {
       </main>
 
       {/* Footer */}
-      <footer className="w-full border-t border-zinc-200 py-4 text-center text-xs text-zinc-400 bg-white">
-        <div className="max-w-4xl mx-auto px-4 flex flex-col sm:flex-row items-center justify-between gap-1 text-[11px]">
+      <footer className="w-full border-t border-[var(--border)] py-4 text-xs text-[var(--text-muted)] bg-[var(--surface)]">
+        <div className="max-w-5xl mx-auto px-4 sm:px-6 flex flex-col sm:flex-row items-center justify-between gap-1 text-[11px]">
           <span>DataPilot — Questionless AI Dataset Discovery</span>
-          <span className="font-mono text-zinc-400">
+          <span className="font-mono text-[var(--text-muted)]">
             Calculated by DataPilot • Interpreted by AI
           </span>
         </div>

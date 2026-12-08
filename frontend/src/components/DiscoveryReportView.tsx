@@ -1,22 +1,29 @@
 import { useState } from 'react';
+import { RefreshCw } from 'lucide-react';
 import type { DiscoveryResponse } from '../api/types';
 import { DiscoveryCard } from './DiscoveryCard';
 import { EmptyState } from './EmptyState';
 
 interface DiscoveryReportViewProps {
   report: DiscoveryResponse;
-  onRunAgain: () => void;
+  maxFindings: number;
+  onMaxFindingsChange: (val: number) => void;
+  onRunAgain: (count: number) => void;
   onReset: () => void;
 }
 
+const DEPTH_OPTIONS = [5, 8, 10, 12, 15];
+
 export const DiscoveryReportView: React.FC<DiscoveryReportViewProps> = ({
   report,
+  maxFindings,
+  onMaxFindingsChange,
   onRunAgain,
   onReset,
 }) => {
   const [selectedFilter, setSelectedFilter] = useState<string>('all');
 
-  const { summary, findings } = report;
+  const { filename, summary, findings } = report;
 
   const categories = [
     { id: 'all', label: 'All Findings', count: findings.length },
@@ -28,17 +35,23 @@ export const DiscoveryReportView: React.FC<DiscoveryReportViewProps> = ({
     {
       id: 'difference',
       label: 'Differences',
-      count: findings.filter((f) => f.type === 'group_difference' || f.type === 'category_numeric').length,
+      count: findings.filter(
+        (f) => f.type === 'group_difference' || f.type === 'category_numeric'
+      ).length,
     },
     {
       id: 'pattern',
       label: 'Patterns',
-      count: findings.filter((f) => f.type === 'time_pattern' || f.type === 'interaction').length,
+      count: findings.filter(
+        (f) => f.type === 'time_pattern' || f.type === 'interaction'
+      ).length,
     },
     {
       id: 'quality',
       label: 'Quality & Anomalies',
-      count: findings.filter((f) => f.type === 'data_quality' || f.type === 'anomaly').length,
+      count: findings.filter(
+        (f) => f.type === 'data_quality' || f.type === 'anomaly'
+      ).length,
     },
   ].filter((c) => c.id === 'all' || c.count > 0);
 
@@ -59,104 +72,146 @@ export const DiscoveryReportView: React.FC<DiscoveryReportViewProps> = ({
         });
 
   if (!findings || findings.length === 0) {
-    return <EmptyState onReset={onReset} onRetry={onRunAgain} />;
+    return <EmptyState onReset={onReset} onRetry={() => onRunAgain(maxFindings)} />;
   }
 
   return (
-    <div className="w-full space-y-4">
+    <div className="w-full space-y-5">
       {/* Report Header & Compact Metrics Strip */}
-      <div className="rounded-xl border border-zinc-200 bg-white p-4 sm:p-5 shadow-2xs">
-        <div className="flex flex-col sm:flex-row sm:items-baseline sm:justify-between gap-2 pb-3 border-b border-zinc-100">
-          <div>
-            <div className="inline-block text-[10px] font-mono uppercase tracking-widest text-indigo-700 bg-indigo-50 px-2 py-0.2 rounded font-medium mb-1">
-              Discovery Report
+      <section
+        aria-label="Discovery report summary"
+        className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 sm:p-6 shadow-2xs"
+      >
+        <div className="flex flex-col md:flex-row md:items-start md:justify-between gap-4 pb-4 border-b border-[var(--border)]">
+          <div className="space-y-1 min-w-0">
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="inline-block text-[10px] font-mono uppercase tracking-widest text-[var(--accent)] bg-[var(--accent-soft)] px-2 py-0.5 rounded font-semibold">
+                Discovery Report
+              </span>
+              <span className="font-mono text-xs text-[var(--text-muted)] truncate max-w-xs sm:max-w-md">
+                {filename}
+              </span>
             </div>
-            <h2 className="text-base sm:text-lg font-semibold text-zinc-950 tracking-tight">
-              DataPilot investigated your dataset
+            <h2 className="font-display text-xl sm:text-2xl font-bold text-[var(--text)] tracking-tight">
+              Automated Investigation Summary
             </h2>
-            <p className="text-xs text-zinc-600 mt-0.5">
-              Surfaced the findings most worth your attention based on statistical evidence.
+            <p className="text-xs sm:text-sm text-[var(--text-muted)]">
+              Ranked statistical findings verified in Python and synthesized with analytical cautions.
             </p>
           </div>
 
-          <button
-            onClick={onRunAgain}
-            className="self-start sm:self-auto inline-flex items-center space-x-1 rounded border border-zinc-200 bg-white px-2.5 py-1 text-xs font-medium text-zinc-700 hover:bg-zinc-50 transition-colors cursor-pointer"
-          >
-            <span>Re-run discovery</span>
-          </button>
-        </div>
-
-        {/* Clean Single Metrics Strip (Not huge dashboard boxes) */}
-        <div className="flex flex-wrap items-center divide-x divide-zinc-200 pt-3 text-xs">
-          <div className="pr-4 py-1">
-            <span className="text-zinc-500 text-[11px]">Rows:</span>{' '}
-            <strong className="font-mono text-zinc-900 ml-1">
-              {Number(summary.rows).toLocaleString()}
-            </strong>
-          </div>
-
-          <div className="px-4 py-1">
-            <span className="text-zinc-500 text-[11px]">Columns:</span>{' '}
-            <strong className="font-mono text-zinc-900 ml-1">
-              {summary.columns}
-            </strong>
-          </div>
-
-          <div className="px-4 py-1">
-            <span className="text-zinc-500 text-[11px]">Relationships Tested:</span>{' '}
-            <strong className="font-mono text-zinc-900 ml-1">
-              {summary.candidates_examined}
-            </strong>
-          </div>
-
-          <div className="px-4 py-1">
-            <span className="text-zinc-500 text-[11px]">Findings:</span>{' '}
-            <strong className="font-mono text-indigo-700 ml-1">
-              {summary.findings_returned}
-            </strong>
-          </div>
-
-          <div className="pl-4 py-1 hidden sm:block">
-            <span className="text-zinc-400 text-[11px]">Runtime:</span>{' '}
-            <span className="font-mono text-zinc-500 text-[11px] ml-1">
-              {summary.execution_time_ms} ms
-            </span>
-          </div>
-        </div>
-      </div>
-
-      {/* Simplified Filter Bar */}
-      {categories.length > 2 && (
-        <div className="flex items-center space-x-1 overflow-x-auto pb-0.5 text-xs">
-          <span className="text-zinc-400 text-[11px] pr-1.5 font-medium">Filter:</span>
-          {categories.map((cat) => (
-            <button
-              key={cat.id}
-              onClick={() => setSelectedFilter(cat.id)}
-              className={`inline-flex items-center space-x-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
-                selectedFilter === cat.id
-                  ? 'bg-zinc-900 text-white'
-                  : 'bg-white text-zinc-600 border border-zinc-200 hover:bg-zinc-50'
-              }`}
+          {/* Inline Depth + Re-run Controls */}
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <label htmlFor="report-depth-select" className="text-[11px] font-mono text-[var(--text-muted)]">
+              Depth:
+            </label>
+            <select
+              id="report-depth-select"
+              value={maxFindings}
+              onChange={(e) => {
+                const next = Number(e.target.value);
+                onMaxFindingsChange(next);
+                onRunAgain(next);
+              }}
+              className="rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1.5 font-mono text-xs font-semibold text-[var(--text)] cursor-pointer"
             >
-              <span>{cat.label}</span>
-              <span
-                className={`text-[10px] px-1 py-0.1 rounded font-mono ${
-                  selectedFilter === cat.id
-                    ? 'bg-zinc-800 text-zinc-200'
-                    : 'bg-zinc-100 text-zinc-600'
+              {DEPTH_OPTIONS.map((opt) => (
+                <option key={opt} value={opt}>
+                  {opt} findings
+                </option>
+              ))}
+            </select>
+
+            <button
+              type="button"
+              onClick={() => onRunAgain(maxFindings)}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-xs font-semibold text-[var(--text)] hover:bg-[var(--surface-muted)] transition-colors cursor-pointer"
+            >
+              <RefreshCw className="h-3.5 w-3.5 text-[var(--text-muted)]" />
+              <span>Re-run</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Hairline Metrics Strip */}
+        <dl className="grid grid-cols-2 sm:grid-cols-5 divide-y sm:divide-y-0 sm:divide-x divide-[var(--border)] pt-3.5 text-xs">
+          <div className="py-1 sm:pr-4">
+            <dt className="text-[10px] font-mono uppercase tracking-wider text-[var(--text-muted)]">Rows</dt>
+            <dd className="font-mono text-sm font-semibold text-[var(--text)] tabular-nums mt-0.5">
+              {Number(summary.rows).toLocaleString()}
+            </dd>
+          </div>
+
+          <div className="py-1 sm:px-4">
+            <dt className="text-[10px] font-mono uppercase tracking-wider text-[var(--text-muted)]">Columns</dt>
+            <dd className="font-mono text-sm font-semibold text-[var(--text)] tabular-nums mt-0.5">
+              {summary.columns}
+            </dd>
+          </div>
+
+          <div className="py-1 sm:px-4">
+            <dt className="text-[10px] font-mono uppercase tracking-wider text-[var(--text-muted)]">Candidates Tested</dt>
+            <dd className="font-mono text-sm font-semibold text-[var(--text)] tabular-nums mt-0.5">
+              {summary.candidates_examined}
+            </dd>
+          </div>
+
+          <div className="py-1 sm:px-4">
+            <dt className="text-[10px] font-mono uppercase tracking-wider text-[var(--text-muted)]">Findings Returned</dt>
+            <dd className="font-mono text-sm font-semibold text-[var(--accent)] tabular-nums mt-0.5">
+              {summary.findings_returned}
+            </dd>
+          </div>
+
+          <div className="py-1 sm:pl-4 col-span-2 sm:col-span-1">
+            <dt className="text-[10px] font-mono uppercase tracking-wider text-[var(--text-muted)]">Runtime</dt>
+            <dd className="font-mono text-sm font-semibold text-[var(--text-muted)] tabular-nums mt-0.5">
+              {Math.round(summary.execution_time_ms).toLocaleString()} ms
+            </dd>
+          </div>
+        </dl>
+      </section>
+
+      {/* Filter Bar */}
+      {categories.length > 2 && (
+        <div
+          role="tablist"
+          aria-label="Filter findings by category"
+          className="flex items-center gap-1.5 overflow-x-auto pb-1 text-xs"
+        >
+          {categories.map((cat) => {
+            const active = selectedFilter === cat.id;
+            return (
+              <button
+                key={cat.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => setSelectedFilter(cat.id)}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                  active
+                    ? 'bg-[#15171a] text-white'
+                    : 'bg-[var(--surface)] text-[var(--text-muted)] border border-[var(--border)] hover:text-[var(--text)] hover:bg-[var(--surface-muted)]'
                 }`}
               >
-                {cat.count}
-              </span>
-            </button>
-          ))}
+                <span>{cat.label}</span>
+                <span
+                  className={`text-[10px] px-1.5 py-0.2 rounded font-mono tabular-nums ${
+                    active
+                      ? 'bg-white/15 text-white'
+                      : 'bg-[var(--bg)] text-[var(--text-muted)]'
+                  }`}
+                >
+                  {cat.count}
+                </span>
+              </button>
+            );
+          })}
         </div>
       )}
 
-      {/* Discovery Cards: THE HERO OF THE PRODUCT */}
-      <div className="space-y-3.5">
+      {/* Discovery Cards */}
+      <div className="space-y-4">
         {filteredFindings.map((finding, index) => (
           <DiscoveryCard
             key={finding.id || index}
