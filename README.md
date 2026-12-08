@@ -47,7 +47,7 @@ DataPilot runs an autonomous analytical sweep across six categories:
 - **Category $\times$ Numeric Divergence (`category_numeric`)**: Measures total metric spread across multi-class factors relative to population standard deviation ($\sigma$).
 - **Temporal Patterns (`time_pattern`)**: Extracts cyclical rhythms across hours of the day, days of the week, and months, identifying peak and trough intervals.
 - **Factor Interactions (`interaction`)**: Detects two-way factor pairs exhibiting non-additive combined influences on numerical outcomes using cell-residual variance.
-- **Data Quality & Anomalies (`data_quality`)**: Audits features with high missingness ($\ge 25\%$), constant columns carrying zero variance, 100% duplicate columns, and extreme statistical outliers ($> 3\times$ IQR). Duplicate copies are reported once and excluded from all downstream statistical sweeps, and ID-like columns (`id`, `*_id`, `*uuid`, etc.) are filtered before sweeps.
+- **Data Quality & Anomalies (`data_quality`)**: Audits high ($\ge 25\%$) and moderate ($10\%$–$25\%$) missingness, constant columns carrying zero variance, exact and near-duplicate numeric columns ($|r| \ge 0.999$ with $< 2\%$ mean relative difference or identical after rounding), mixed-type string columns ($60\%$–$99.9\%$ numeric with text tokens), and extreme statistical outliers ($> 3\times$ IQR). Exact duplicate copies are reported once and excluded from all downstream statistical sweeps, and ID-like columns (`id`, `*_id`, `*uuid`, etc.) are filtered before sweeps.
 
 ### 2. Core Trust Architecture: Separation of Evidence and Interpretation
 A foundational design principle of DataPilot is that **the AI does not calculate the numbers, and the Python engine does not write the story**:
@@ -59,7 +59,7 @@ A foundational design principle of DataPilot is that **the AI does not calculate
 ### 3. Editorial Analytical UI (`frontend/`)
 - Built with **React 19**, **TypeScript**, **Vite 8**, and **Tailwind CSS**.
 - **Precision Editorial Instrument** visual system: warm paper canvas (`#f6f4ef`), crisp white sheets (`#ffffff`), `#e2ddd3` hairline rules, signal cobalt (`#0b5fff`), teal (`#0f766e`), and amber (`#b45309`) accents, paired with `Space Grotesk`, `Plus Jakarta Sans`, and `JetBrains Mono` (`tabular-nums`).
-- **3-step Workflow Header** (`01 Upload › 02 Inspect › 03 Discover`), 2-column CSV/Excel dropzone with 1-click **"Load sample dataset"**, hairline dataset overview with **Inspect schema** & **Preview rows** drawers, segmented depth selector (`5, 8, 10, 12, 15`, defaulting to `8`), inline report depth re-run, and **Export `.md`** discovery report download.
+- **3-step Workflow Header** (`01 Upload › 02 Inspect › 03 Discover`), 2-column CSV/Excel dropzone with 1-click **"Load sample dataset"**, hairline dataset overview with **Inspect schema** & **Preview rows** drawers, segmented depth selector (`5, 8, 10, 12, 15`, defaulting to `8`), real-time SSE discovery progress, executive summary block, inline report depth re-run, and **Export `.md`** discovery report download.
 - **Two-column Trust Split** inside each `DiscoveryCard`: **Interpreted by AI** (+ Analytical Caution) side-by-side with **Calculated by DataPilot**, deterministic SVG charts (`scatter`, `bar`, `line`), and an expandable Technical Evidence / Raw JSON drawer.
 
 ### 4. Privacy & Persistence
@@ -72,10 +72,10 @@ A foundational design principle of DataPilot is that **the AI does not calculate
 
 DataPilot includes a synthetic planted-signal benchmark under `sample_data/` (`generate_demo_data.py`, `ground_truth.json`, `restaurant_sales.csv`, `score_discovery.py`) containing 6,000 rows, 10 planted signals (`P1`–`P6`, `Q1`–`Q4`), and 3 pure-noise decoy columns (`customer_age`, `random_noise`, `random_code`):
 
-| Seed | `max_findings=15` Recall | `max_findings=5` Recall | False Positives (Decoys) |
-|---|---:|---:|---:|
-| Seed 42 (`restaurant_sales.csv`) | **10 / 10 (100%)** | **5 / 10 (50% max)** | **0 (0%)** |
-| Holdout Seed 7 | **10 / 10 (100%)** | **5 / 10 (50% max)** | **0 (0%)** |
+| Seed | `max_findings=15` Recall | `max_findings=8` Recall | `max_findings=5` Recall | False Positives (Decoys) |
+|---|---:|---:|---:|---:|
+| Seed 42 (`restaurant_sales.csv`) | **10 / 10 (100%)** | **6 / 10 (60%)** | **5 / 10 (50% max)** | **0 (0%)** |
+| Holdout Seed 7 | **10 / 10 (100%)** | **8 / 10 (80%)** | **5 / 10 (50% max)** | **0 (0%)** |
 
 GitHub Actions ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs the full `pytest` suite, enforces `fp == 0` and `recall_at_15 == 1.0` across Seed 42 and Holdout Seed 7, and verifies frontend `oxlint` + `vite build`.
 
@@ -128,7 +128,8 @@ data-pilot/
 - **`POST /api/v1/datasets/{dataset_id}/profile`**: Runs full profiling returning `ProfileReport`.
 
 ### Questionless Discovery & Agent Tools
-- **`POST /api/v1/discovery`** (and `POST /api/v1/datasets/{dataset_id}/discovery`): Runs the 6-category discovery pipeline and returns `DiscoveryResponse` (`summary`, `findings` with `rank_reason` and `visualization`).
+- **`POST /api/v1/discovery`** (and `POST /api/v1/datasets/{dataset_id}/discovery`): Runs the 6-category discovery pipeline and returns `DiscoveryResponse` (`executive_summary`, `summary`, `findings` with `rank_reason` and `visualization`).
+- **`POST /api/v1/discovery/stream`**: Streams real-time `stage` progress events (`structure`, `correlations`, `groups`, `time`, `interactions`, `quality`, `synthesis`) followed by the final `complete` `DiscoveryResponse` payload via Server-Sent Events (SSE).
 - **`POST /api/v1/datasets/{dataset_id}/chat`**, **`POST /api/v1/datasets/{dataset_id}/investigate`**, **`POST /api/v1/datasets/{dataset_id}/tools/execute`**, **`GET /api/v1/tools`**.
 
 ---
@@ -192,6 +193,16 @@ npm run build
    - **Environment Variable**: `VITE_API_BASE_URL=https://<your-backend>.onrender.com` *(also configured in `frontend/.env.production`)*
 
 > **Note:** `CORS allow_origins=["*"]` is enabled for demo compatibility; free Render web services sleep when idle and reset ephemeral storage on container rebuild unless a persistent disk is mounted at `DATASET_STORAGE_DIR`.
+
+---
+
+## How to Demo DataPilot (60-Second Script)
+
+1. **Problem (10s):** *"Most data tools make you guess what to ask first. DataPilot removes that cold-start: drop any CSV or Excel file and it automatically investigates the dataset for you."*
+2. **Upload & Inspect (10s):** Click **Load sample dataset** (or upload `sample_data/restaurant_sales.csv`), open **Inspect schema** briefly to show detected numeric, categorical, and time columns.
+3. **Stream Discovery (15s):** Keep depth at `8` (or select `15`) and click **Discover Hidden Patterns**. Point out the live SSE stages running 6 deterministic Python sweeps before AI synthesis.
+4. **Trust Architecture & Report (15s):** Show the **Executive Summary**, SVG chart, and the two-column **Interpreted by AI** vs. **Calculated by DataPilot** split—highlighting the **FDR-adjusted** badge, non-causation caution, and `rank_reason` inside **Inspect technical evidence**.
+5. **Proof & Export (10s):** Click **Export `.md`** to download the reproducible report and note the planted-signal benchmark (**100% recall at 15 findings, 0% false positives across 63 automated tests**).
 
 ---
 
