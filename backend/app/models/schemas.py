@@ -123,3 +123,18 @@ class DiscoveryResponse(BaseModel):
     summary: DiscoverySummary
     findings: list[DiscoveryFinding]
 
+
+class FindingFeedbackRequest(BaseModel):
+    finding_id: str
+    finding_type: str
+    columns: list[str] = Field(default_factory=list)
+    vote: Literal["up", "down", "clear"]
+    previous_vote: Optional[Literal["up", "down"]] = None
+
+
+class FindingFeedbackResponse(BaseModel):
+    signature: str
+    up: int
+    down: int
+    bias: float
+

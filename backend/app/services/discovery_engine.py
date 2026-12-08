@@ -15,6 +15,7 @@ from app.models.schemas import (
 )
 from app.services.ai_agent import ai_agent
 from app.services.dataset_store import dataset_store
+from app.services.feedback_store import feedback_store
 from app.tools.profiling import _sanitize_val
 
 
@@ -42,10 +43,15 @@ class DiscoveryEngine:
     All numerical evidence is computed strictly via Python/Pandas.
     """
 
-    def __init__(self, agent_service=None):
+    def __init__(self, agent_service=None, feedback=None):
         self.agent_service = agent_service or ai_agent
+        self.feedback_store = feedback or feedback_store
         self._candidate_cache: dict[tuple[str, int, int], tuple[int, list[dict[str, Any]]]] = {}
         self._response_cache: dict[tuple[str, int, int, int, int], DiscoveryResponse] = {}
+
+    def invalidate_cache(self) -> None:
+        self._candidate_cache.clear()
+        self._response_cache.clear()
 
     def _run_sweeps(
         self,
@@ -1158,11 +1164,13 @@ class DiscoveryEngine:
 
             for c in items:
                 raw_s = float(c.get("discovery_score", 0.0))
+                bias = self.feedback_store.get_bias(c.get("type", ""), c.get("columns", []))
                 if std_s > 1e-6:
                     z_clamped = max(-2.0, min(2.0, (raw_s - mean_s) / std_s))
-                    norm_scores[c["id"]] = round(0.85 * raw_s + 0.15 * (50.0 + 15.0 * z_clamped), 4)
+                    base_norm = 0.85 * raw_s + 0.15 * (50.0 + 15.0 * z_clamped)
                 else:
-                    norm_scores[c["id"]] = raw_s
+                    base_norm = raw_s
+                norm_scores[c["id"]] = round(base_norm + bias, 4)
 
         # Interleave across discovery types in priority order
         priority_order = [

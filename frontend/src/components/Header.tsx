@@ -31,8 +31,19 @@ export const Header: React.FC<HeaderProps> = ({
   return (
     <header className="no-print sticky top-0 z-30 w-full border-b border-[var(--border)] bg-[var(--surface)]/95 backdrop-blur-sm">
       <div className="mx-auto flex h-14 max-w-5xl items-center justify-between gap-4 px-4 sm:px-6">
-        {/* Brand Wordmark */}
-        <div className="flex items-center gap-2.5 min-w-0">
+        {/* Brand Wordmark (returns to home page) */}
+        <button
+          type="button"
+          onClick={() => {
+            if (onReset) {
+              onReset();
+            } else {
+              window.location.assign('/');
+            }
+          }}
+          className="flex items-center gap-2.5 min-w-0 text-left rounded-lg pr-2 py-1 hover:opacity-85 transition-opacity cursor-pointer"
+          title="Return to DataPilot home"
+        >
           <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#15171a] text-white">
             <Compass className="h-4 w-4 text-[#5c8eff]" />
           </div>
@@ -45,7 +56,7 @@ export const Header: React.FC<HeaderProps> = ({
               Questionless discovery
             </span>
           </div>
-        </div>
+        </button>
 
         {/* 3-Step Workflow Breadcrumb */}
         <nav aria-label="Discovery workflow" className="hidden md:flex items-center gap-1.5 text-xs">

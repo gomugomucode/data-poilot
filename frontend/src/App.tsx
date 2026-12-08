@@ -132,9 +132,11 @@ export function App() {
     setDataset(null);
     setProfile(null);
     setDiscoveryReport(null);
+    setIsSynthesizing(false);
     setUploadError(null);
     setGeneralError(null);
     setStep('idle');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const workflowPhase: WorkflowPhase =

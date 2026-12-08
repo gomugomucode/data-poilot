@@ -8,6 +8,8 @@ from app.models.schemas import (
     ChatResponse,
     DiscoveryRequest,
     DiscoveryResponse,
+    FindingFeedbackRequest,
+    FindingFeedbackResponse,
     InvestigateResponse,
     ProfileReport,
     ToolExecutionRequest,
@@ -16,6 +18,7 @@ from app.models.schemas import (
 from app.services.dataset_store import dataset_store
 from app.services.ai_agent import ai_agent
 from app.services.discovery_engine import discovery_engine
+from app.services.feedback_store import feedback_store
 from app.tools.registry import (
     GEMINI_FUNCTION_DECLARATIONS,
     TOOL_MAP,
@@ -239,4 +242,30 @@ def get_available_tools():
         "tools": list(TOOL_MAP.keys()),
         "gemini_function_declarations": GEMINI_FUNCTION_DECLARATIONS,
     }
+
+
+@router.post("/findings/feedback", response_model=FindingFeedbackResponse)
+def submit_finding_feedback(request: FindingFeedbackRequest):
+    """Records Useful / Not useful feedback for a finding signature to bias future ranking."""
+    counts = feedback_store.record_vote(
+        finding_type=request.finding_type,
+        columns=request.columns,
+        vote=request.vote,
+        previous_vote=request.previous_vote,
+    )
+    sig = feedback_store.make_signature(request.finding_type, request.columns)
+    bias = feedback_store.get_bias(request.finding_type, request.columns)
+    discovery_engine.invalidate_cache()
+    return FindingFeedbackResponse(
+        signature=sig,
+        up=counts["up"],
+        down=counts["down"],
+        bias=bias,
+    )
+
+
+@router.get("/findings/feedback")
+def get_finding_feedback():
+    """Returns aggregate finding feedback counts."""
+    return {"feedback": feedback_store.list_all()}
 
