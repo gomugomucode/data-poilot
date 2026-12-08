@@ -51,7 +51,7 @@ const DISCOVERY_STAGES: Stage[] = [
   {
     id: 'predictive',
     label: 'Predictive signals',
-    detail: 'Evaluating standalone single-feature explanatory power',
+    detail: 'Evaluating standalone single-feature explanatory power (screening only)',
   },
   {
     id: 'synthesis',
@@ -124,7 +124,14 @@ export const DiscoveryProgress: React.FC<DiscoveryProgressProps> = ({
       </div>
 
       {/* Linear Progress Bar */}
-      <div className="w-full h-1.5 bg-[var(--surface-muted)] rounded-full overflow-hidden my-4">
+      <div
+        role="progressbar"
+        aria-label="Discovery progress"
+        aria-valuenow={pct}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        className="w-full h-1.5 bg-[var(--surface-muted)] rounded-full overflow-hidden my-4"
+      >
         <div
           className="h-full bg-[var(--accent)] transition-all duration-300 ease-out rounded-full"
           style={{ width: `${pct}%` }}
@@ -143,7 +150,7 @@ export const DiscoveryProgress: React.FC<DiscoveryProgressProps> = ({
           return (
             <li
               key={stage.id}
-              className={`py-2.5 flex items-center gap-3 text-xs transition-opacity duration-200 ${
+              className={`py-2 flex items-center gap-3 text-xs transition-opacity duration-200 ${
                 isPending ? 'opacity-40' : 'opacity-100'
               }`}
             >

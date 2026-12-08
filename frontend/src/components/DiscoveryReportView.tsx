@@ -63,32 +63,32 @@ export const DiscoveryReportView: React.FC<DiscoveryReportViewProps> = ({
     },
     {
       id: 'pattern',
-      label: 'Cycles & Interactions',
+      label: 'Patterns & Trends',
       count: findings.filter(
-        (f) => f.type === 'time_pattern' || f.type === 'interaction'
+        (f) =>
+          f.type === 'time_pattern' ||
+          f.type === 'trend_change' ||
+          f.type === 'interaction'
       ).length,
     },
     {
-      id: 'trends',
-      label: 'Trends & Shifts',
-      count: findings.filter((f) => f.type === 'trend_change').length,
-    },
-    {
-      id: 'outliers',
-      label: 'Outlier Drivers',
-      count: findings.filter((f) => f.type === 'outlier_drivers').length,
-    },
-    {
       id: 'predictive',
-      label: 'Predictive Signals',
+      label: 'Predictive',
       count: findings.filter((f) => f.type === 'predictive_signal').length,
     },
     {
       id: 'quality',
-      label: 'Data Quality',
-      count: findings.filter((f) => f.type === 'data_quality' || f.type === 'anomaly').length,
+      label: 'Quality & Outliers',
+      count: findings.filter(
+        (f) =>
+          f.type === 'data_quality' ||
+          f.type === 'outlier_drivers' ||
+          f.type === 'anomaly'
+      ).length,
     },
-  ].filter((c) => c.id === 'all' || c.count > 0);
+  ];
+
+  const activeCategory = categories.find((c) => c.id === selectedFilter) ?? categories[0];
 
   const filteredFindings =
     selectedFilter === 'all'
@@ -100,16 +100,19 @@ export const DiscoveryReportView: React.FC<DiscoveryReportViewProps> = ({
           if (selectedFilter === 'pattern') {
             return (
               f.type === 'time_pattern' ||
+              f.type === 'trend_change' ||
               f.type === 'interaction'
             );
           }
-          if (selectedFilter === 'trends') return f.type === 'trend_change';
-          if (selectedFilter === 'outliers') return f.type === 'outlier_drivers';
           if (selectedFilter === 'predictive') {
             return f.type === 'predictive_signal';
           }
           if (selectedFilter === 'quality') {
-            return f.type === 'data_quality' || f.type === 'anomaly';
+            return (
+              f.type === 'data_quality' ||
+              f.type === 'outlier_drivers' ||
+              f.type === 'anomaly'
+            );
           }
           return f.type === selectedFilter;
         });
@@ -343,58 +346,94 @@ export const DiscoveryReportView: React.FC<DiscoveryReportViewProps> = ({
       )}
 
       {/* Filter Bar */}
-      {categories.length > 2 && (
-        <div
-          role="tablist"
-          aria-label="Filter findings by category"
-          className="no-print flex items-center gap-1.5 overflow-x-auto pb-1 text-xs"
-        >
-          {categories.map((cat) => {
-            const active = selectedFilter === cat.id;
-            return (
-              <button
-                key={cat.id}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                onClick={() => setSelectedFilter(cat.id)}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+      <div
+        role="tablist"
+        aria-label="Filter findings by category"
+        className="no-print flex items-center gap-1.5 overflow-x-auto pb-1 text-xs"
+      >
+        {categories.map((cat) => {
+          const active = selectedFilter === cat.id;
+          return (
+            <button
+              key={cat.id}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              onClick={() => setSelectedFilter(cat.id)}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                active
+                  ? 'bg-[#15171a] text-white'
+                  : cat.count === 0
+                  ? 'bg-[var(--surface)]/60 text-[var(--text-muted)]/70 border border-[var(--border)] hover:text-[var(--text)]'
+                  : 'bg-[var(--surface)] text-[var(--text-muted)] border border-[var(--border)] hover:text-[var(--text)] hover:bg-[var(--surface-muted)]'
+              }`}
+            >
+              <span>{cat.label}</span>
+              <span
+                className={`text-[10px] px-1.5 py-0.2 rounded font-mono tabular-nums ${
                   active
-                    ? 'bg-[#15171a] text-white'
-                    : 'bg-[var(--surface)] text-[var(--text-muted)] border border-[var(--border)] hover:text-[var(--text)] hover:bg-[var(--surface-muted)]'
+                    ? 'bg-white/15 text-white'
+                    : 'bg-[var(--bg)] text-[var(--text-muted)]'
                 }`}
               >
-                <span>{cat.label}</span>
-                <span
-                  className={`text-[10px] px-1.5 py-0.2 rounded font-mono tabular-nums ${
-                    active
-                      ? 'bg-white/15 text-white'
-                      : 'bg-[var(--bg)] text-[var(--text-muted)]'
-                  }`}
-                >
-                  {cat.count}
-                </span>
+                {cat.count}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Discovery Cards or Filter Empty State */}
+      {filteredFindings.length === 0 ? (
+        <section
+          aria-label="No findings in filter"
+          className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6 sm:p-8 text-center space-y-3"
+        >
+          <p className="font-display text-base font-bold text-[var(--text)]">
+            No findings in &ldquo;{activeCategory.label}&rdquo; at depth {maxFindings}
+          </p>
+          <p className="text-xs text-[var(--text-muted)] max-w-md mx-auto leading-relaxed">
+            This category had no signals above statistical thresholds among the top{' '}
+            {maxFindings} ranked findings for {filename}.
+          </p>
+          <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+            <button
+              type="button"
+              onClick={() => setSelectedFilter('all')}
+              className="rounded-lg bg-[#15171a] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-zinc-800 transition-colors cursor-pointer"
+            >
+              Show all {findings.length} findings
+            </button>
+            {maxFindings < 15 && !isDiscovering && (
+              <button
+                type="button"
+                onClick={() => {
+                  onMaxFindingsChange(15);
+                  onRunAgain(15);
+                }}
+                className="rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3.5 py-1.5 text-xs font-semibold text-[var(--text)] hover:bg-[var(--surface-muted)] transition-colors cursor-pointer"
+              >
+                Scan deeper (15 findings)
               </button>
+            )}
+          </div>
+        </section>
+      ) : (
+        <div className="space-y-4">
+          {filteredFindings.map((finding, index) => {
+            const overallIndex = findings.findIndex((item) => item.id === finding.id);
+            return (
+              <DiscoveryCard
+                key={finding.id || index}
+                finding={finding}
+                orderNumber={overallIndex >= 0 ? overallIndex + 1 : index + 1}
+                datasetId={report.dataset_id}
+                initiallyExpandEvidence={overallIndex >= 0 && overallIndex < 2}
+              />
             );
           })}
         </div>
       )}
-
-      {/* Discovery Cards */}
-      <div className="space-y-4">
-        {filteredFindings.map((finding, index) => {
-          const overallIndex = findings.findIndex((item) => item.id === finding.id);
-          return (
-            <DiscoveryCard
-              key={finding.id || index}
-              finding={finding}
-              orderNumber={index + 1}
-              datasetId={report.dataset_id}
-              initiallyExpandEvidence={overallIndex >= 0 && overallIndex < 2}
-            />
-          );
-        })}
-      </div>
     </div>
   );
 };

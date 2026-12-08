@@ -199,13 +199,18 @@ export const DiscoveryChart: React.FC<DiscoveryChartProps> = ({ spec }) => {
     const slotWidth = plotWidth / n;
     const barWidth = Math.min(44, Math.max(14, slotWidth * 0.62));
 
+    const maxChars = n <= 3 ? 22 : n <= 6 ? 13 : 9;
+
     const bars = items.map((item, i) => {
       const barX = padLeft + i * slotWidth + (slotWidth - barWidth) / 2;
       const valY = padTop + plotHeight - ((item.val - minY) / (maxY - minY)) * plotHeight;
       const barY = Math.min(baseY, valY);
       const barH = Math.max(2, Math.abs(baseY - valY));
       const labelY = item.val >= 0 ? barY - 5 : barY + barH + 12;
-      const catLabel = item.cat.length > 9 ? item.cat.slice(0, 8) + '…' : item.cat;
+      const catLabel =
+        item.cat.length > maxChars
+          ? item.cat.slice(0, maxChars - 1) + '…'
+          : item.cat;
 
       return (
         <g key={i}>
@@ -218,7 +223,7 @@ export const DiscoveryChart: React.FC<DiscoveryChartProps> = ({ spec }) => {
             fill="#0b5fff"
             className="hover:fill-[#0748cc] transition-colors"
           >
-            <title>{`${item.cat}: ${item.val}`}</title>
+            <title>{`${x_label}: ${item.cat} | ${y_label}: ${item.val.toLocaleString()}`}</title>
           </rect>
           <text
             x={barX + barWidth / 2}
@@ -316,42 +321,54 @@ export const DiscoveryChart: React.FC<DiscoveryChartProps> = ({ spec }) => {
       lineD += ` L ${coords[i].x} ${coords[i].y}`;
     }
 
+    const tickStep = Math.max(1, Math.ceil((n - 1) / 5));
+
     const points = coords.map((pt, idx) => {
-      const segLabel = pt.label.length > 7 ? pt.label.slice(0, 6) + '…' : pt.label;
+      const isCompactTick =
+        coords.length <= 12 || idx === 0 || idx === coords.length - 1 || idx % tickStep === 0;
+      const maxChars = coords.length <= 8 ? 10 : 9;
+      const segLabel =
+        pt.label.length > maxChars ? pt.label.slice(0, maxChars - 1) + '…' : pt.label;
       return (
         <g key={idx}>
           <circle
             cx={pt.x}
             cy={pt.y}
-            r="3.8"
+            r={coords.length <= 12 ? 3.8 : 3.2}
             fill="#0b5fff"
             stroke="#ffffff"
-            strokeWidth="2"
+            strokeWidth="1.8"
           >
-            <title>{`${pt.label}: ${pt.val}`}</title>
+            <title>{`${x_label}: ${pt.label} | ${y_label}: ${pt.val.toLocaleString()}`}</title>
           </circle>
           {coords.length <= 12 && (
-            <>
-              <text
-                x={pt.x}
-                y={pt.y - 7}
-                textAnchor="middle"
-                fontSize="10"
-                fontWeight="600"
-                className="fill-[#15171a] font-mono"
-              >
-                {formatTick(pt.val)}
-              </text>
-              <text
-                x={pt.x}
-                y={padTop + plotHeight + 17}
-                textAnchor="middle"
-                fontSize="10"
-                className="fill-[#585d66]"
-              >
-                {segLabel}
-              </text>
-            </>
+            <text
+              x={pt.x}
+              y={pt.y - 7}
+              textAnchor="middle"
+              fontSize="10"
+              fontWeight="600"
+              className="fill-[#15171a] font-mono"
+            >
+              {formatTick(pt.val)}
+            </text>
+          )}
+          {isCompactTick && (
+            <text
+              x={pt.x}
+              y={padTop + plotHeight + 17}
+              textAnchor={
+                coords.length > 12 && idx === 0
+                  ? 'start'
+                  : coords.length > 12 && idx === coords.length - 1
+                  ? 'end'
+                  : 'middle'
+              }
+              fontSize="10"
+              className="fill-[#585d66] font-mono"
+            >
+              {segLabel}
+            </text>
           )}
         </g>
       );
@@ -381,9 +398,14 @@ export const DiscoveryChart: React.FC<DiscoveryChartProps> = ({ spec }) => {
           {getChartIcon()}
           <span className="truncate">{title}</span>
         </div>
-        <span className="text-[10px] font-mono uppercase tracking-wider px-2 py-0.5 rounded bg-[var(--surface)] text-[var(--text-muted)] border border-[var(--border)] shrink-0">
-          {chart_type}
-        </span>
+        <div className="flex items-center gap-1.5 shrink-0">
+          <span className="hidden sm:inline text-[10px] font-mono text-[var(--text-muted)] tabular-nums">
+            {data.length} pts
+          </span>
+          <span className="text-[10px] font-mono uppercase tracking-wider px-2 py-0.5 rounded bg-[var(--surface)] text-[var(--text-muted)] border border-[var(--border)]">
+            {chart_type}
+          </span>
+        </div>
       </div>
 
       <div className="w-full overflow-hidden">
