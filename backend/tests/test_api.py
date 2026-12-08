@@ -172,5 +172,18 @@ def test_excel_upload_to_discovery_e2e():
     assert all(f.get("rank_reason") for f in data["findings"])
 
 
+def test_upload_exceeds_max_size_limit(monkeypatch):
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "MAX_UPLOAD_SIZE_MB", 0)
+    res = client.post(
+        "/api/v1/datasets/upload",
+        files={"file": ("too_big.csv", io.BytesIO(b"a,b\n1,2\n"), "text/csv")},
+    )
+    assert res.status_code == 413
+    assert "limit" in res.json()["detail"].lower()
+
+
+
 
 

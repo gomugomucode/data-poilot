@@ -477,4 +477,27 @@ def test_rank_reason_populated_and_backfill_reason(discovery_df):
     assert all(f.rank_reason and "Deterministic back-fill" in f.rank_reason for f in backfilled)
 
 
+# 18. Test Benjamini-Hochberg Multiple-Testing Filter on Wide Noisy Tables
+def test_benjamini_hochberg_filters_wide_noise():
+    rng = np.random.default_rng(123)
+    n = 25
+    # 12 independent random numeric columns (66 pairs tested) -> marginal raw p ~ 0.03-0.04 should be suppressed by BH
+    data = {f"noise_{i}": rng.normal(0, 1, n) for i in range(12)}
+    # Plus one true strong relationship
+    data["signal_x"] = np.linspace(0, 10, n)
+    data["signal_y"] = data["signal_x"] * 2.5 + rng.normal(0, 0.2, n)
+    df = pd.DataFrame(data)
+
+    engine = DiscoveryEngine()
+    num_cols = list(df.columns)
+    corrs = engine._discover_correlations(df, num_cols)
+
+    assert len(corrs) >= 1
+    assert any(set(c["columns"]) == {"signal_x", "signal_y"} for c in corrs)
+    for c in corrs:
+        assert "p_value_adjusted" in c["metric"]
+        assert c["metric"]["p_value_adjusted"] < 0.05
+
+
+
 

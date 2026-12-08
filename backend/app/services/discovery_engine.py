@@ -237,14 +237,15 @@ class DiscoveryEngine:
     # 1. Numeric Correlations
     # -------------------------------------------------------------------------
     def _discover_correlations(self, df: pd.DataFrame, numeric_cols: list[str]) -> list[dict[str, Any]]:
-        """Identifies strong and moderate pairwise correlations without duplication."""
-        candidates = []
-        cand_idx = 1
+        """Identifies strong and moderate pairwise correlations with Benjamini-Hochberg FDR adjustment."""
+        candidates: list[dict[str, Any]] = []
+        raw_hits: list[dict[str, Any]] = []
 
         n_cols = len(numeric_cols)
         if n_cols < 2:
             return candidates
 
+        total_pairs_tested = 0
         for i in range(n_cols):
             for j in range(i + 1, n_cols):
                 col_a = numeric_cols[i]
@@ -264,52 +265,86 @@ class DiscoveryEngine:
                 if math.isnan(r) or math.isinf(r):
                     continue
 
+                total_pairs_tested += 1
                 abs_r = abs(r)
                 if abs_r < 0.25:
                     continue  # Ignore weak, negligible correlations
 
-                direction = "Positive" if r > 0 else "Negative"
-                if abs_r >= 0.7:
-                    strength = "Strong"
-                elif abs_r >= 0.4:
-                    strength = "Moderate"
-                else:
-                    strength = "Weak"
-
                 p_val = _calculate_pearson_p_value(r, sample_size)
-
-                # Deterministic score
-                score = abs_r * 40.0 + min(20.0, math.sqrt(sample_size)) + (10.0 if p_val < 0.01 else 0.0)
-
-                verb = "moves together with" if r > 0 else "moves inversely with"
-                candidates.append({
-                    "id": f"corr_{cand_idx:03d}",
-                    "type": "correlation",
-                    "title": f"Strong Relationship: {col_a} ↔ {col_b}" if strength == "Strong" else f"Noticeable Relationship: {col_a} ↔ {col_b}",
-                    "columns": [col_a, col_b],
-                    "metric": {
-                        "correlation": round(r, 4),
-                        "direction": direction,
-                        "strength": strength,
-                        "sample_size": sample_size,
-                        "p_value": round(p_val, 5),
-                    },
-                    "evidence": {
-                        "column_a": col_a,
-                        "column_b": col_b,
-                        "correlation": round(r, 4),
-                        "sample_size": sample_size,
-                        "p_value": round(p_val, 5),
-                        "direction": direction,
-                        "strength": strength,
-                        "description": f"Across {sample_size:,} records, {col_a} {verb} {col_b} (r = {r:.2f}, p < {max(0.001, p_val):.3f}).",
-                    },
-                    "explanation": f"{col_a} shows a statistically significant {strength.lower()} {direction.lower()} association with {col_b} in this dataset.",
-                    "caution": f"This correlation indicates statistical association in this sample, but does not establish that {col_a} causes changes in {col_b}.",
-                    "importance": "high" if strength == "Strong" else "medium",
-                    "discovery_score": round(score, 2),
+                raw_hits.append({
+                    "col_a": col_a,
+                    "col_b": col_b,
+                    "r": r,
+                    "abs_r": abs_r,
+                    "sample_size": sample_size,
+                    "p_val": p_val,
                 })
-                cand_idx += 1
+
+        if not raw_hits:
+            return candidates
+
+        # Benjamini-Hochberg FDR adjustment across all tested pairs
+        raw_hits.sort(key=lambda h: h["p_val"])
+        m = max(total_pairs_tested, len(raw_hits))
+        q_vals = [min(1.0, (hit["p_val"] * m) / (rank + 1)) for rank, hit in enumerate(raw_hits)]
+        for k in range(len(q_vals) - 2, -1, -1):
+            q_vals[k] = min(q_vals[k], q_vals[k + 1])
+
+        cand_idx = 1
+        for hit, q_val in zip(raw_hits, q_vals):
+            # Enforce FDR <= 0.05 on wide tables (>= 10 tested pairs) to curb false discoveries
+            if total_pairs_tested >= 10 and q_val >= 0.05:
+                continue
+
+            col_a = hit["col_a"]
+            col_b = hit["col_b"]
+            r = hit["r"]
+            abs_r = hit["abs_r"]
+            sample_size = hit["sample_size"]
+            p_val = hit["p_val"]
+
+            direction = "Positive" if r > 0 else "Negative"
+            if abs_r >= 0.7:
+                strength = "Strong"
+            elif abs_r >= 0.4:
+                strength = "Moderate"
+            else:
+                strength = "Weak"
+
+            sig_metric = q_val if total_pairs_tested >= 10 else p_val
+            score = abs_r * 40.0 + min(20.0, math.sqrt(sample_size)) + (10.0 if sig_metric < 0.01 else 0.0)
+
+            verb = "moves together with" if r > 0 else "moves inversely with"
+            candidates.append({
+                "id": f"corr_{cand_idx:03d}",
+                "type": "correlation",
+                "title": f"Strong Relationship: {col_a} ↔ {col_b}" if strength == "Strong" else f"Noticeable Relationship: {col_a} ↔ {col_b}",
+                "columns": [col_a, col_b],
+                "metric": {
+                    "correlation": round(r, 4),
+                    "direction": direction,
+                    "strength": strength,
+                    "sample_size": sample_size,
+                    "p_value": round(p_val, 5),
+                    "p_value_adjusted": round(q_val, 5),
+                },
+                "evidence": {
+                    "column_a": col_a,
+                    "column_b": col_b,
+                    "correlation": round(r, 4),
+                    "sample_size": sample_size,
+                    "p_value": round(p_val, 5),
+                    "p_value_adjusted": round(q_val, 5),
+                    "direction": direction,
+                    "strength": strength,
+                    "description": f"Across {sample_size:,} records, {col_a} {verb} {col_b} (r = {r:.2f}, p < {max(0.001, p_val):.3f}).",
+                },
+                "explanation": f"{col_a} shows a statistically significant {strength.lower()} {direction.lower()} association with {col_b} in this dataset.",
+                "caution": f"This correlation indicates statistical association in this sample, but does not establish that {col_a} causes changes in {col_b}.",
+                "importance": "high" if strength == "Strong" else "medium",
+                "discovery_score": round(score, 2),
+            })
+            cand_idx += 1
 
         return candidates
 

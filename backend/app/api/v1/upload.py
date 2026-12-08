@@ -2,6 +2,7 @@ import io
 from fastapi import APIRouter, File, HTTPException, UploadFile, status
 import pandas as pd
 
+from app.config import settings
 from app.models.schemas import DatasetSummary
 from app.services.dataset_store import dataset_store
 
@@ -33,6 +34,13 @@ async def upload_dataset(file: UploadFile = File(...)):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="The uploaded file is empty.",
+        )
+
+    max_bytes = settings.MAX_UPLOAD_SIZE_MB * 1024 * 1024
+    if len(content) > max_bytes:
+        raise HTTPException(
+            status_code=413,
+            detail=f"File size exceeds the {settings.MAX_UPLOAD_SIZE_MB} MB upload limit.",
         )
 
     df = None

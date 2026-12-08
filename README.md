@@ -1,275 +1,199 @@
-# DataPilot — AI-Assisted Dataset Discovery
+# DataPilot — AI-Assisted Questionless Dataset Discovery
 
 > **"You don't have to know what to ask. DataPilot investigates the dataset and surfaces what is worth noticing."**
 
-DataPilot is an analytical platform designed to solve the **cold-start problem of dataset exploration**. In traditional data workflows or generic "chat-with-CSV" tools, the user is required to already know what hypotheses to test or what queries to formulate. 
+DataPilot is an analytical platform designed to solve the **cold-start problem of dataset exploration**. In traditional data workflows or generic "chat-with-CSV" tools, the user is required to already know what hypotheses to test or what queries to formulate.
 
-DataPilot flips this dynamic: upon receiving a tabular CSV dataset, its deterministic statistical engine autonomously scans across relationships, distributions, subgroup variances, cyclical patterns, factor interactions, and data quality anomalies. The AI reasoning layer then ranks and synthesizes the mathematical findings into concise, actionable explanations with explicit analytical cautions.
+DataPilot flips this dynamic: upload any `.csv`, `.xlsx`, or `.xls` tabular dataset and its deterministic Python engine autonomously deduplicates redundant columns, skips ID keys, scans across six statistical categories with multiple-testing safeguards, and pairs verified mathematical evidence with cautious AI explanations.
 
 ---
 
-## 🏛 Architecture & Workflow
+## Architecture & Workflow
 
 ```mermaid
 flowchart TD
-    A["CSV Dataset Upload"] --> B["Data Ingestion & Multi-Encoding Parser"]
-    B --> C["Feature Profiling & Classification\n(Numeric, Categorical, Temporal)"]
-    
+    A["CSV / Excel Upload (<= 50 MB)"] --> B["Ingestion, Size Guard & Disk-Backed Store"]
+    B --> C["Pre-Sweep Filtering: Exact Duplicate Removal & ID Exclusion"]
+    C --> D["Feature Classification (Numeric, Categorical, Temporal)"]
+
     subgraph Engine["Deterministic Discovery Engine (Python / Pandas / NumPy)"]
-        C --> D1["Pairwise Correlations\n(Pearson r, Fisher z-transform p-values)"]
-        C --> D2["Subgroup Divergence\n(Group deviations >= 20% vs population mean)"]
-        C --> D3["Category × Numeric Outcome Spread"]
-        C --> D4["Temporal Cycle Analysis\n(Hour, Day of Week, Month peak/trough)"]
-        C --> D5["Factor Interactions\n(Non-additive cell residual variance)"]
-        C --> D6["Data Quality & Anomaly Screening\n(Missingness, zero-variance, duplicates, 3x IQR outliers)"]
+        D --> E1["Pairwise Correlations\n(Pearson r, Fisher z p-values, Benjamini-Hochberg FDR)"]
+        D --> E2["Subgroup Divergence\n(Group deviations >= 20% vs population mean)"]
+        D --> E3["Category x Numeric Outcome Spread\n(Relative spread >= 0.8 sigma)"]
+        D --> E4["Temporal Cycle Analysis\n(Hour, Day of Week, Month peak/trough >= 25% spread)"]
+        D --> E5["Factor Interactions\n(Non-additive cell residual variance >= 0.45 sigma)"]
+        D --> E6["Data Quality & Anomaly Screening\n(Missingness >= 25%, constant cols, duplicates, 3x IQR outliers)"]
     end
 
-    D1 & D2 & D3 & D4 & D5 & D6 --> E["Deterministic Ranking & Diversity Interleaving"]
-    E --> F["Top Candidate Findings Pool"]
-    
+    E1 & E2 & E3 & E4 & E5 & E6 --> F["Top-1 Diversity Guarantee + Cross-Type Score Normalization (0.85 raw + 0.15 z)"]
+    F --> G["Ranked Candidate Pool (up to 25) + rank_reason"]
+
     subgraph Reasoning["AI Reasoning & Synthesis Layer (Google Gemini / Gemma)"]
-        F --> G["Candidate-ID Validation & Ranking"]
-        G --> H["Natural Language Synthesis\n(Strict no-causation enforcement & analytical cautions)"]
-        G -. Fallback on failure .-> I["Deterministic Fallback Engine"]
+        G --> H["Candidate-ID Validation, Diversity Selection & Writing"]
+        H -. "Deterministic back-fill on shortfall/failure" .-> I["Zero-Shrinkage Fallback Engine"]
     end
 
-    H & I --> J["Discovery Report UI"]
-    
-    subgraph UI["Light-First Analytical Interface (React 19 + TypeScript + Vite)"]
-        J --> K1["Summary Metrics Strip"]
-        J --> K2["Category Filter Bar"]
-        J --> K3["High-Density Discovery Cards"]
-        K3 --> L1["Calculated by DataPilot (Statistical Proof)"]
-        K3 --> L2["Explained by AI (Narrative Meaning)"]
-        K3 --> L3["Analytical Caution (Confounders & Limits)"]
-        K3 --> L4["Expandable Technical Evidence (Key-Values & Raw JSON)"]
-    end
+    H & I --> J["Discovery Report UI & Markdown Export"]
 ```
 
 ---
 
-## 🔬 Core Capabilities
+## Core Capabilities
 
 ### 1. Questionless Statistical Discovery
-DataPilot runs an autonomous analytical sweep across six dedicated categories:
-- **Numerical Relationships (`correlation`)**: Tests pairwise Pearson coefficients, calculates exact Fisher $z$-transform two-tailed $p$-values, drops constant variables, and eliminates reciprocal pair duplicates ($A \leftrightarrow B$ and $B \leftrightarrow A$).
-- **Group Differences (`group_difference`)**: Identifies categorical segments whose outcome metric deviates by $\ge 20\%$ from the overall population baseline while enforcing minimum group size thresholds.
+DataPilot runs an autonomous analytical sweep across six categories:
+- **Numerical Relationships (`correlation`)**: Computes pairwise Pearson coefficients, exact Fisher $z$-transform two-tailed $p$-values, and **Benjamini–Hochberg FDR adjustment** (`p_value_adjusted`) on wide tables ($\ge 10$ pairs) to curb false discoveries while preserving strong signals.
+- **Group Differences (`group_difference`)**: Identifies categorical segments whose outcome metric deviates by $\ge 20\%$ from the population mean while enforcing minimum group size thresholds.
 - **Category $\times$ Numeric Divergence (`category_numeric`)**: Measures total metric spread across multi-class factors relative to population standard deviation ($\sigma$).
 - **Temporal Patterns (`time_pattern`)**: Extracts cyclical rhythms across hours of the day, days of the week, and months, identifying peak and trough intervals.
 - **Factor Interactions (`interaction`)**: Detects two-way factor pairs exhibiting non-additive combined influences on numerical outcomes using cell-residual variance.
-- **Data Quality & Anomalies (`data_quality`)**: Audits features with high missingness ($\ge 25\%$), constant columns carrying zero variance, 100% duplicate features, and extreme statistical outliers ($> 3\times$ IQR).
+- **Data Quality & Anomalies (`data_quality`)**: Audits features with high missingness ($\ge 25\%$), constant columns carrying zero variance, 100% duplicate columns, and extreme statistical outliers ($> 3\times$ IQR). Duplicate copies are reported once and excluded from all downstream statistical sweeps, and ID-like columns (`id`, `*_id`, `*uuid`, etc.) are filtered before sweeps.
 
 ### 2. Core Trust Architecture: Separation of Evidence and Interpretation
 A foundational design principle of DataPilot is that **the AI does not calculate the numbers, and the Python engine does not write the story**:
-- **Calculated by DataPilot**: All numerical evidence (sample sizes, coefficients, percentages, means, medians, bounds) is computed deterministically in Python using Pandas and NumPy.
-- **Explained by AI**: The LLM reasoning layer interprets what the pre-calculated evidence means in domain context.
-- **Analytical Cautions**: Contextual warnings accompany every finding (e.g., correlation does not establish causation; subgroup distributions may reflect operational selection biases).
-- **Candidate-ID Verification**: Every finding output by the LLM is validated against the deterministic candidate ID map. Any hallucinated IDs are automatically discarded with clean fallback to deterministic rankings.
+- **Calculated by DataPilot**: All numerical evidence (sample sizes, coefficients, percentages, means, medians, bounds, `p_value`, `p_value_adjusted`) is computed deterministically in Python using Pandas and NumPy.
+- **Interpreted by AI**: The LLM reasoning layer rewrites titles, plain-language explanations, and analytical cautions without modifying statistics or claiming causation.
+- **Candidate-ID Validation & Back-fill**: Every LLM output ID is validated against the deterministic candidate map. Hallucinated IDs are discarded, and any shortfall below `max_findings` is deterministically back-filled.
+- **Ranking Explainability (`rank_reason`)**: Every finding carries why it ranked where it did (top-1 category diversity promotion, cross-type normalized score, or deterministic back-fill).
 
-### 3. Serious, High-Density Analytical UI
+### 3. Editorial Analytical UI (`frontend/`)
 - Built with **React 19**, **TypeScript**, **Vite 8**, and **Tailwind CSS**.
-- Restrained color system: crisp light-neutral backdrop (`#f9fafb`), clean white cards, dark neutral typography, single subtle indigo accent.
-- Micro-visual callouts (correlation gauge, subgroup comparison bar, temporal cycle delta) implemented in pure SVG and Tailwind without heavy chart dependencies.
-- Expandable technical evidence drawer with structured key-value tables and raw JSON inspection for technical evaluation.
-- Built-in sample dataset generator for 1-click evaluation of real multi-variable discovery.
+- **Precision Editorial Instrument** visual system: warm paper canvas (`#f6f4ef`), crisp white sheets (`#ffffff`), `#e2ddd3` hairline rules, signal cobalt (`#0b5fff`), teal (`#0f766e`), and amber (`#b45309`) accents, paired with `Space Grotesk`, `Plus Jakarta Sans`, and `JetBrains Mono` (`tabular-nums`).
+- **3-step Workflow Header** (`01 Upload › 02 Inspect › 03 Discover`), 2-column CSV/Excel dropzone with 1-click **"Load sample dataset"**, hairline dataset overview with **Inspect schema** & **Preview rows** drawers, segmented depth selector (`5, 8, 10, 12, 15`, defaulting to `8`), inline report depth re-run, and **Export `.md`** discovery report download.
+- **Two-column Trust Split** inside each `DiscoveryCard`: **Interpreted by AI** (+ Analytical Caution) side-by-side with **Calculated by DataPilot**, deterministic SVG charts (`scatter`, `bar`, `line`), and an expandable Technical Evidence / Raw JSON drawer.
+
+### 4. Privacy & Persistence
+- **Disk-backed `DatasetStore`**: Uploaded datasets are cached in memory and persisted as `{uuid}.meta.json` + `{uuid}.pkl` under `DATASET_STORAGE_DIR` (`backend/.data/datasets`) with strict UUID validation so uploads survive process restarts (`uvicorn --reload` or mounted disks).
+- **Private Session Scope**: Public dataset listing (`GET /api/v1/datasets`) and cross-user deletion (`DELETE /api/v1/datasets/{dataset_id}`) endpoints are disabled so visitors on a public deployment cannot enumerate or delete other users' uploads.
 
 ---
 
-## 🗂 Project Structure
+## Benchmark & CI Quality Gate
+
+DataPilot includes a synthetic planted-signal benchmark under `sample_data/` (`generate_demo_data.py`, `ground_truth.json`, `restaurant_sales.csv`, `score_discovery.py`) containing 6,000 rows, 10 planted signals (`P1`–`P6`, `Q1`–`Q4`), and 3 pure-noise decoy columns (`customer_age`, `random_noise`, `random_code`):
+
+| Seed | `max_findings=15` Recall | `max_findings=5` Recall | False Positives (Decoys) |
+|---|---:|---:|---:|
+| Seed 42 (`restaurant_sales.csv`) | **10 / 10 (100%)** | **5 / 10 (50% max)** | **0 (0%)** |
+| Holdout Seed 7 | **10 / 10 (100%)** | **5 / 10 (50% max)** | **0 (0%)** |
+
+GitHub Actions ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs the full `pytest` suite, enforces `fp == 0` and `recall_at_15 == 1.0` across Seed 42 and Holdout Seed 7, and verifies frontend `oxlint` + `vite build`.
+
+---
+
+## Project Structure
 
 ```
-datapoilot/
+data-pilot/
+├── .github/workflows/ci.yml     # Automated pytest, benchmark gate, and frontend CI
 ├── backend/
 │   ├── app/
-│   │   ├── api/
-│   │   │   └── v1/
-│   │   │       ├── analysis.py      # Discovery, profiling, tools, and agent endpoints
-│   │   │       └── upload.py        # Dataset upload, retrieval, and deletion
-│   │   ├── models/
-│   │   │   └── schemas.py       # Pydantic models for datasets, profiles, findings
+│   │   ├── api/v1/
+│   │   │   ├── analysis.py      # Discovery, profiling, tools, and agent endpoints
+│   │   │   └── upload.py        # CSV/Excel upload (50 MB limit) & metadata lookup
+│   │   ├── models/schemas.py    # Pydantic models (incl. rank_reason)
 │   │   ├── services/
-│   │   │   ├── discovery_engine.py # Statistical discovery algorithms & LLM synthesis
+│   │   │   ├── discovery_engine.py # 6 sweeps, BH FDR, normalization, LLM synthesis
 │   │   │   ├── ai_agent.py      # Agent orchestration & multi-turn execution
 │   │   │   ├── dataset_store.py # Disk-backed dataset store with in-memory cache
 │   │   │   └── providers/       # Gemini and OpenAI-compatible Gemma providers
-│   │   ├── tools/               # Modular analytical tools (profiling, correlations, etc.)
+│   │   ├── tools/               # Modular analytical tools
 │   │   ├── config.py            # Pydantic Settings & environment variables
 │   │   └── main.py              # FastAPI app initialization & CORS middleware
-│   └── tests/                   # 56 comprehensive pytest unit & integration tests
-│
+│   ├── tests/                   # 58 pytest unit & integration tests
+│   └── requirements.txt
 ├── frontend/
 │   ├── src/
-│   │   ├── api/                 # Typed API client, dataset APIs, discovery APIs
-│   │   ├── components/
-│   │   │   ├── Header.tsx       # App header with live backend status indicator
-│   │   │   ├── UploadZone.tsx   # Drag-and-drop CSV uploader & sample loader
-│   │   │   ├── DatasetOverview.tsx # Compact metadata overview & schema viewer
-│   │   │   ├── DiscoveryCTA.tsx # Primary "Discover Hidden Patterns" action
-│   │   │   ├── DiscoveryProgress.tsx # 7-stage staged investigation progress checklist
-│   │   │   ├── DiscoveryReportView.tsx # Summary metrics strip & category filter bar
-│   │   │   ├── DiscoveryCard.tsx # Finding card with trust boxes & evidence drawer
-│   │   │   ├── VisualCallout.tsx # Micro-visuals for correlations, groups, time cycles
-│   │   │   ├── EmptyState.tsx   # Clean handling of zero-finding edge cases
-│   │   │   └── ErrorState.tsx   # Human-readable error recovery
-│   │   ├── mocks/               # Isolated offline mock fixtures
-│   │   ├── App.tsx              # Main application discovery state machine
-│   │   └── index.css            # Tailwind base styling and typography
-│   ├── vite.config.ts           # Vite configuration with backend proxy
+│   │   ├── api/                 # Typed API client (VITE_API_BASE_URL + dev proxy)
+│   │   ├── components/          # Editorial analytical UI components & SVG charts
+│   │   ├── App.tsx              # 3-phase discovery state machine
+│   │   └── index.css            # Tokenized CSS variables & accessibility rules
+│   ├── .env.production          # Production backend URL for static builds
 │   └── package.json
-│
+├── sample_data/                 # Benchmark generator, ground truth, and scorer
 ├── .env.example                 # Environment template
-└── README.md                    # Project documentation
+└── README.md
 ```
 
 ---
 
-## 🔌 API Reference
+## API Reference
 
 ### Health & Status
-- **`GET /health`**
-  Returns service operational status, active model provider, and API key configuration flag.
+- **`GET /health`**: Returns service operational status, `gemini_model`, and `gemini_key_configured`.
 
 ### Datasets
-- **`POST /api/v1/datasets/upload`**
-  - **Payload**: Multipart form `file: UploadFile` (`.csv`)
-  - **Response (201)**: `DatasetSummary` (`dataset_id`, `filename`, `row_count`, `column_count`, `columns`, `memory_mb`, `created_at`)
-- **`GET /api/v1/datasets/{dataset_id}`**
-  - Returns `DatasetSummary` for the loaded dataset.
-- **`POST /api/v1/datasets/{dataset_id}/profile`**
-  - Runs full profiling returning `ProfileReport` (column types, null counts, unique counts, sample rows, duplicates).
+- **`POST /api/v1/datasets/upload`** (alias `POST /api/v1/upload`): Multipart `file` (`.csv`, `.xlsx`, `.xls`, max `50 MB`). Returns `DatasetSummary` (`201`).
+- **`GET /api/v1/datasets/{dataset_id}`**: Returns `DatasetSummary` for the specified UUID.
+- **`POST /api/v1/datasets/{dataset_id}/profile`**: Runs full profiling returning `ProfileReport`.
 
-### Questionless Discovery
-- **`POST /api/v1/discovery`**
-  - **Request Body**:
-    ```json
-    {
-      "dataset_id": "980e5df5-a3c4-4a0e-8ecd-1b9e0324414d",
-      "max_findings": 5
-    }
-    ```
-  - **Response (200)**: `DiscoveryResponse`
-    ```json
-    {
-      "dataset_id": "980e5df5-a3c4-4a0e-8ecd-1b9e0324414d",
-      "filename": "quarterly_transactions.csv",
-      "summary": {
-        "rows": 12480,
-        "columns": 14,
-        "candidates_examined": 142,
-        "findings_returned": 5,
-        "execution_time_ms": 1574.0
-      },
-      "findings": [
-        {
-          "id": "corr_001",
-          "type": "correlation",
-          "title": "Strong Relationship: customer_age ↔ purchase_amount",
-          "columns": ["customer_age", "purchase_amount"],
-          "metric": {
-            "correlation": 0.732,
-            "direction": "Positive",
-            "strength": "Strong",
-            "sample_size": 11840,
-            "p_value": 0.0001
-          },
-          "evidence": {
-            "column_a": "customer_age",
-            "column_b": "purchase_amount",
-            "correlation": 0.732,
-            "sample_size": 11840,
-            "p_value": 0.0001,
-            "description": "Across 11,840 paired records, customer_age moves directly with purchase_amount (r = 0.73, p < 0.001)."
-          },
-          "explanation": "Older customers demonstrate higher purchase amounts across this dataset.",
-          "caution": "This correlation reflects statistical association in this sample, but does not establish causation.",
-          "importance": "high",
-          "discovery_score": 84.5
-        }
-      ]
-    }
-    ```
+### Questionless Discovery & Agent Tools
+- **`POST /api/v1/discovery`** (and `POST /api/v1/datasets/{dataset_id}/discovery`): Runs the 6-category discovery pipeline and returns `DiscoveryResponse` (`summary`, `findings` with `rank_reason` and `visualization`).
+- **`POST /api/v1/datasets/{dataset_id}/chat`**, **`POST /api/v1/datasets/{dataset_id}/investigate`**, **`POST /api/v1/datasets/{dataset_id}/tools/execute`**, **`GET /api/v1/tools`**.
 
 ---
 
-## 🚀 Getting Started
-
-### Prerequisites
-- **Python**: 3.12+
-- **Node.js**: 20+ (Node 24 recommended)
-- **Package Managers**: `pip` and `npm`
-- **Google Gemini API Key** (optional for deterministic discovery; required for AI reasoning synthesis)
+## Getting Started (Local Development)
 
 ### 1. Environment Configuration
-Create a `.env` file in the repository root:
+Create a `.env` file in the repository root (see `.env.example`):
 ```bash
-# Model Provider: "gemini" (default) or "gemma"
 AI_PROVIDER=gemini
-
-# Google Gemini Configuration
 GEMINI_API_KEY=your_gemini_api_key_here
 GEMINI_MODEL=gemini-3.5-flash-lite
-
-# Optional: Groq / OpenAI-compatible Gemma Configuration
-GEMMA_API_KEY=your_groq_api_key_here
-GEMMA_MODEL=gemma2-9b-it
-GEMMA_API_BASE=https://api.groq.com/openai/v1
 ```
 
 ### 2. Backend Setup
-```bash
+```powershell
 cd backend
-
-# Create and activate virtual environment
-python -m venv .venv
-
-# Windows PowerShell:
-.\.venv\Scripts\Activate.ps1
-# macOS / Linux:
-# source .venv/bin/activate
-
-# Install dependencies
-pip install -r requirements.txt
-
-# Start the development server
-uvicorn app.main:app --port 8000 --reload
+python -m venv venv
+.\venv\Scripts\python.exe -m pip install -r requirements.txt
+.\venv\Scripts\python.exe -m uvicorn app.main:app --port 8000 --reload
 ```
-The backend API will be available at `http://localhost:8000`. Interactive OpenAPI documentation is accessible at `http://localhost:8000/docs`.
+*(On macOS/Linux: `source venv/bin/activate && uvicorn app.main:app --port 8000 --reload`.)*
 
 ### 3. Frontend Setup
-```bash
+```powershell
 cd frontend
-
-# Install dependencies
 npm install
-
-# Start Vite development server
 npm run dev
 ```
-Open your browser to `http://localhost:5173`. The Vite development server automatically proxies `/api` and `/health` requests to `http://localhost:8000`.
+Open `http://localhost:5173`. Vite proxies `/api` and `/health` requests to `http://localhost:8000`.
 
 ---
 
-## 🧪 Testing & Verification
+## Testing & Verification
 
-### Running Backend Tests
-The backend test suite includes 56 tests covering API endpoints, dataset ingestion, all 6 discovery algorithms, LLM candidate validation, and error fallback modes:
-```bash
-# From repository root:
-pytest backend/tests -v
-```
+```powershell
+# Backend tests (58 tests):
+backend\venv\Scripts\python.exe -m pytest backend/tests -v
 
-### Running Frontend Verification
-```bash
-cd frontend
+# Discovery benchmark (from sample_data/):
+..\backend\venv\Scripts\python.exe score_discovery.py --run restaurant_sales.csv --max-findings 15
 
-# Run linter
+# Frontend lint & build (from frontend/):
 npm run lint
-
-# Run TypeScript check & production build
 npm run build
 ```
 
 ---
 
-## 📄 License
-MIT License. Built for hackathon demonstration.
+## Deployment on Render (2 Services)
+
+1. **Backend Web Service**:
+   - **Root Directory**: `backend`
+   - **Build Command**: `pip install -r requirements.txt`
+   - **Start Command**: `uvicorn app.main:app --host 0.0.0.0 --port $PORT`
+   - **Environment Variables**: `AI_PROVIDER=gemini`, `GEMINI_API_KEY=<your-key>`, `GEMINI_MODEL=gemini-3.5-flash-lite`
+2. **Frontend Static Site**:
+   - **Root Directory**: `frontend`
+   - **Build Command**: `npm install && npm run build`
+   - **Publish Directory**: `dist`
+   - **Environment Variable**: `VITE_API_BASE_URL=https://<your-backend>.onrender.com` *(also configured in `frontend/.env.production`)*
+
+> **Note:** `CORS allow_origins=["*"]` is enabled for demo compatibility; free Render web services sleep when idle and reset ephemeral storage on container rebuild unless a persistent disk is mounted at `DATASET_STORAGE_DIR`.
+
+---
+
+## License
+MIT License.

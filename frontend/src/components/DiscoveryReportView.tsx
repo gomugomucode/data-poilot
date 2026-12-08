@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { RefreshCw } from 'lucide-react';
+import { RefreshCw, Download } from 'lucide-react';
 import type { DiscoveryResponse } from '../api/types';
 import { DiscoveryCard } from './DiscoveryCard';
 import { EmptyState } from './EmptyState';
@@ -75,6 +75,54 @@ export const DiscoveryReportView: React.FC<DiscoveryReportViewProps> = ({
     return <EmptyState onReset={onReset} onRetry={() => onRunAgain(maxFindings)} />;
   }
 
+  const handleExportMarkdown = () => {
+    const lines: string[] = [
+      `# DataPilot Discovery Report — ${filename}`,
+      '',
+      `- **Rows:** ${Number(summary.rows).toLocaleString()}`,
+      `- **Columns:** ${summary.columns}`,
+      `- **Candidates Examined:** ${summary.candidates_examined}`,
+      `- **Findings Returned:** ${summary.findings_returned}`,
+      `- **Execution Time:** ${Math.round(summary.execution_time_ms)} ms`,
+      '',
+      '---',
+      '',
+    ];
+
+    findings.forEach((f, idx) => {
+      lines.push(`## #${idx + 1} ${f.title}`);
+      lines.push(`- **Type:** \`${f.type}\` | **Importance:** ${f.importance} | **Score:** ${f.discovery_score}`);
+      if (f.columns?.length) {
+        lines.push(`- **Columns:** ${f.columns.map((c) => `\`${c}\``).join(', ')}`);
+      }
+      if (f.rank_reason) {
+        lines.push(`- **Ranking:** ${f.rank_reason}`);
+      }
+      lines.push('');
+      lines.push(`**Interpreted by AI:** ${f.explanation}`);
+      if (f.evidence?.description) {
+        lines.push('');
+        lines.push(`**Calculated by DataPilot:** ${f.evidence.description}`);
+      }
+      if (f.caution) {
+        lines.push('');
+        lines.push(`> **Analytical Caution:** ${f.caution}`);
+      }
+      lines.push('');
+    });
+
+    const blob = new Blob([lines.join('\n')], { type: 'text/markdown;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    const stem = filename.replace(/\.[^/.]+$/, '');
+    link.href = url;
+    link.download = `${stem}_discovery_report.md`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  };
+
   return (
     <div className="w-full space-y-5">
       {/* Report Header & Compact Metrics Strip */}
@@ -129,6 +177,16 @@ export const DiscoveryReportView: React.FC<DiscoveryReportViewProps> = ({
             >
               <RefreshCw className="h-3.5 w-3.5 text-[var(--text-muted)]" />
               <span>Re-run</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleExportMarkdown}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-1.5 text-xs font-semibold text-[var(--text)] hover:bg-[var(--surface-muted)] transition-colors cursor-pointer"
+              title="Download discovery report as Markdown"
+            >
+              <Download className="h-3.5 w-3.5 text-[var(--accent)]" />
+              <span>Export .md</span>
             </button>
           </div>
         </div>
