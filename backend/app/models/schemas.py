@@ -87,9 +87,27 @@ class VisualizationSpec(BaseModel):
     y_key: str
     data: list[dict[str, Any]] = Field(default_factory=list, description="Bounded, verified data points for charting")
 
+DISCOVERY_TYPES = (
+    "correlation",
+    "group_difference",
+    "category_numeric",
+    "time_pattern",
+    "interaction",
+    "data_quality",
+    "trend_change",
+    "outlier_drivers",
+    "predictive_signal",
+)
+
+
 class DiscoveryFinding(BaseModel):
-    id: str = Field(description="Unique candidate identifier, e.g. corr_001")
-    type: str = Field(description="Discovery category: correlation, group_difference, category_numeric, time_pattern, interaction, data_quality")
+    id: str = Field(description="Unique candidate identifier, e.g. corr_001, trend_001")
+    type: str = Field(
+        description=(
+            "Discovery category: correlation, group_difference, category_numeric, "
+            "time_pattern, interaction, data_quality, trend_change, outlier_drivers, predictive_signal"
+        )
+    )
     title: str = Field(description="Human-readable discovery title")
     columns: list[str] = Field(default_factory=list, description="Relevant dataset columns")
     metric: dict[str, Any] = Field(default_factory=dict, description="Key calculated statistical metric")

@@ -44,16 +44,21 @@ export const DiscoveryReportView: React.FC<DiscoveryReportViewProps> = ({
     },
     {
       id: 'pattern',
-      label: 'Patterns',
+      label: 'Patterns & Trends',
       count: findings.filter(
-        (f) => f.type === 'time_pattern' || f.type === 'interaction'
+        (f) => f.type === 'time_pattern' || f.type === 'trend_change' || f.type === 'interaction'
       ).length,
     },
     {
+      id: 'predictive',
+      label: 'Predictive',
+      count: findings.filter((f) => f.type === 'predictive_signal').length,
+    },
+    {
       id: 'quality',
-      label: 'Quality & Anomalies',
+      label: 'Quality & Outliers',
       count: findings.filter(
-        (f) => f.type === 'data_quality' || f.type === 'anomaly'
+        (f) => f.type === 'data_quality' || f.type === 'outlier_drivers' || f.type === 'anomaly'
       ).length,
     },
   ].filter((c) => c.id === 'all' || c.count > 0);
@@ -66,10 +71,21 @@ export const DiscoveryReportView: React.FC<DiscoveryReportViewProps> = ({
             return f.type === 'group_difference' || f.type === 'category_numeric';
           }
           if (selectedFilter === 'pattern') {
-            return f.type === 'time_pattern' || f.type === 'interaction';
+            return (
+              f.type === 'time_pattern' ||
+              f.type === 'trend_change' ||
+              f.type === 'interaction'
+            );
+          }
+          if (selectedFilter === 'predictive') {
+            return f.type === 'predictive_signal';
           }
           if (selectedFilter === 'quality') {
-            return f.type === 'data_quality' || f.type === 'anomaly';
+            return (
+              f.type === 'data_quality' ||
+              f.type === 'outlier_drivers' ||
+              f.type === 'anomaly'
+            );
           }
           return f.type === selectedFilter;
         });

@@ -117,6 +117,12 @@ export const DiscoveryCard: React.FC<DiscoveryCardProps> = ({
           icon: Clock,
           badge: 'bg-[var(--accent-soft)] text-[var(--accent)] border-brand-200',
         };
+      case 'trend_change':
+        return {
+          label: 'Trend & shift',
+          icon: TrendingUp,
+          badge: 'bg-[var(--accent-soft)] text-[var(--accent)] border-brand-200',
+        };
       case 'interaction':
         return {
           label: 'Interaction',
@@ -129,6 +135,18 @@ export const DiscoveryCard: React.FC<DiscoveryCardProps> = ({
           label: 'Data quality',
           icon: AlertTriangle,
           badge: 'bg-amber-50 text-[var(--signal-amber)] border-amber-200',
+        };
+      case 'outlier_drivers':
+        return {
+          label: 'Outlier drivers',
+          icon: AlertTriangle,
+          badge: 'bg-amber-50 text-[var(--signal-amber)] border-amber-200',
+        };
+      case 'predictive_signal':
+        return {
+          label: 'Predictive signal',
+          icon: Sparkles,
+          badge: 'bg-teal-50 text-[var(--signal-teal)] border-teal-200',
         };
       default:
         return {

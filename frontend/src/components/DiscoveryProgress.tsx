@@ -26,7 +26,12 @@ const DISCOVERY_STAGES: Stage[] = [
   {
     id: 'time',
     label: 'Temporal cycles',
-    detail: 'Scanning hourly, weekday, and monthly peak/trough spreads',
+    detail: 'Scanning hourly, weekday, and monthly peak/trough swings and seasonality',
+  },
+  {
+    id: 'trends',
+    label: 'Trends & regime shifts',
+    detail: 'Detecting chronological slopes and discrete change points over time',
   },
   {
     id: 'interactions',
@@ -37,6 +42,16 @@ const DISCOVERY_STAGES: Stage[] = [
     id: 'quality',
     label: 'Data quality audit',
     detail: 'Auditing missingness, constants, near-duplicates, mixed types, and 3× IQR outliers',
+  },
+  {
+    id: 'outliers',
+    label: 'Outlier drivers',
+    detail: 'Identifying features that separate >3× IQR extreme rows from normal records',
+  },
+  {
+    id: 'predictive',
+    label: 'Predictive signals',
+    detail: 'Evaluating standalone single-feature explanatory power',
   },
   {
     id: 'synthesis',

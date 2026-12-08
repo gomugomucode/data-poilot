@@ -19,6 +19,32 @@ from app.services.feedback_store import feedback_store
 from app.tools.profiling import _sanitize_val
 
 
+def _normal_cdf_p_two_tailed(z_stat: float) -> float:
+    """Returns two-tailed p-value for a standard-normal z statistic."""
+    try:
+        z_abs = abs(float(z_stat))
+        phi = 0.5 * (1.0 + math.erf(z_abs / math.sqrt(2.0)))
+        return max(0.0, min(1.0, float(2.0 * (1.0 - phi))))
+    except Exception:
+        return 1.0
+
+
+def _bh_adjust(p_values: list[float], total_tests: Optional[int] = None) -> list[float]:
+    """Computes Benjamini-Hochberg FDR adjusted q-values preserving input order."""
+    k = len(p_values)
+    if k == 0:
+        return []
+    m = max(k, total_tests or k)
+    indexed = sorted(enumerate(p_values), key=lambda pair: pair[1])
+    raw_q = [min(1.0, (p * m) / (rank + 1)) for rank, (_, p) in enumerate(indexed)]
+    for i in range(k - 2, -1, -1):
+        raw_q[i] = min(raw_q[i], raw_q[i + 1])
+    result = [1.0] * k
+    for (orig_idx, _), q in zip(indexed, raw_q):
+        result[orig_idx] = float(q)
+    return result
+
+
 def _calculate_pearson_p_value(r: float, n: int) -> float:
     """Calculates approximate two-tailed p-value for Pearson r using Fisher z-transform."""
     if n < 4 or abs(r) >= 1.0:
@@ -27,11 +53,7 @@ def _calculate_pearson_p_value(r: float, n: int) -> float:
         # Fisher transformation: z = 0.5 * ln((1+r)/(1-r))
         z = 0.5 * math.log((1.0 + abs(r)) / (1.0 - abs(r)))
         se = 1.0 / math.sqrt(n - 3)
-        z_stat = z / se
-        # Standard normal CDF approximation via math.erf
-        phi = 0.5 * (1.0 + math.erf(z_stat / math.sqrt(2.0)))
-        p_val = 2.0 * (1.0 - phi)
-        return max(0.0, min(1.0, float(p_val)))
+        return _normal_cdf_p_two_tailed(z / se)
     except Exception:
         return 0.05
 
@@ -53,48 +75,76 @@ class DiscoveryEngine:
         self._candidate_cache.clear()
         self._response_cache.clear()
 
+    def _build_sweep_stages(self, df: pd.DataFrame) -> list[tuple[str, str, Any]]:
+        """Computes deduplication/classification once and returns ordered (stage, detail, runner) tuples."""
+        duplicate_copies, duplicate_pairs = self._detect_duplicate_columns(df)
+        numeric_cols, categorical_cols, datetime_cols = self._classify_columns(df, exclude_cols=duplicate_copies)
+        return [
+            (
+                "correlations",
+                "Computing Pearson coefficients and Benjamini-Hochberg FDR p-values",
+                lambda: self._discover_correlations(df, numeric_cols),
+            ),
+            (
+                "groups",
+                "Measuring categorical subgroup deviations and category extremes",
+                lambda: (
+                    self._discover_group_differences(df, categorical_cols, numeric_cols)
+                    + self._discover_category_numeric_relationships(df, categorical_cols, numeric_cols)
+                ),
+            ),
+            (
+                "time",
+                "Scanning hourly, weekday, and monthly seasonal patterns",
+                lambda: self._discover_time_patterns(df, datetime_cols, numeric_cols) if datetime_cols else [],
+            ),
+            (
+                "trends",
+                "Detecting chronological trends and discrete regime change points",
+                lambda: self._discover_trend_changes(df, datetime_cols, numeric_cols) if datetime_cols else [],
+            ),
+            (
+                "interactions",
+                "Testing factor combinations for non-additive effects",
+                lambda: self._discover_interactions(df, categorical_cols, numeric_cols),
+            ),
+            (
+                "quality",
+                "Auditing missingness, constants, near-duplicates, mixed types, and outliers",
+                lambda: self._discover_data_quality(
+                    df,
+                    numeric_cols,
+                    exclude_cols=duplicate_copies,
+                    duplicate_pairs=duplicate_pairs,
+                ),
+            ),
+            (
+                "outliers",
+                "Identifying features that separate >3x IQR extreme rows",
+                lambda: self._discover_outlier_drivers(df, numeric_cols, categorical_cols),
+            ),
+            (
+                "predictive",
+                "Evaluating standalone single-feature predictive signals",
+                lambda: self._discover_predictive_signals(df, numeric_cols, categorical_cols),
+            ),
+        ]
+
     def _run_sweeps(
         self,
         df: pd.DataFrame,
         pool_size: int,
         progress_cb: Optional[Any] = None,
     ) -> tuple[int, list[dict[str, Any]]]:
-        """Executes deduplication, column classification, 6 sweeps, and deterministic ranking."""
+        """Executes deduplication, column classification, all analytical sweeps, and deterministic ranking."""
         if progress_cb:
             progress_cb("structure", "Dropping exact duplicates, ID keys, and classifying feature roles")
-        duplicate_copies, duplicate_pairs = self._detect_duplicate_columns(df)
-        numeric_cols, categorical_cols, datetime_cols = self._classify_columns(df, exclude_cols=duplicate_copies)
 
         candidates: list[dict[str, Any]] = []
-
-        if progress_cb:
-            progress_cb("correlations", "Computing Pearson coefficients and Benjamini-Hochberg FDR p-values")
-        candidates.extend(self._discover_correlations(df, numeric_cols))
-
-        if progress_cb:
-            progress_cb("groups", "Measuring categorical subgroup deviations vs. population mean")
-        candidates.extend(self._discover_group_differences(df, categorical_cols, numeric_cols))
-        candidates.extend(self._discover_category_numeric_relationships(df, categorical_cols, numeric_cols))
-
-        if progress_cb:
-            progress_cb("time", "Scanning hourly, weekday, and monthly cyclical patterns")
-        if datetime_cols:
-            candidates.extend(self._discover_time_patterns(df, datetime_cols, numeric_cols))
-
-        if progress_cb:
-            progress_cb("interactions", "Testing factor combinations for non-additive effects")
-        candidates.extend(self._discover_interactions(df, categorical_cols, numeric_cols))
-
-        if progress_cb:
-            progress_cb("quality", "Auditing missingness, constants, near-duplicates, mixed types, and outliers")
-        candidates.extend(
-            self._discover_data_quality(
-                df,
-                numeric_cols,
-                exclude_cols=duplicate_copies,
-                duplicate_pairs=duplicate_pairs,
-            )
-        )
+        for stage, detail, runner in self._build_sweep_stages(df):
+            if progress_cb:
+                progress_cb(stage, detail)
+            candidates.extend(runner())
 
         candidates_examined = len(candidates)
         ranked_candidates = self._rank_candidates(candidates)
@@ -202,36 +252,11 @@ class DiscoveryEngine:
             candidates_examined, cached_ranked = cached
             ranked_candidates = copy.deepcopy(cached_ranked)
         else:
-            stage_events: list[tuple[str, dict[str, str]]] = []
-            # Run sweeps step-by-step via helper so events stream in real time
             yield ("stage", {"stage": "structure", "detail": "Dropping exact duplicates, ID keys, and classifying feature roles"})
-            duplicate_copies, duplicate_pairs = self._detect_duplicate_columns(df)
-            numeric_cols, categorical_cols, datetime_cols = self._classify_columns(df, exclude_cols=duplicate_copies)
-
             candidates: list[dict[str, Any]] = []
-            yield ("stage", {"stage": "correlations", "detail": "Computing Pearson coefficients and Benjamini-Hochberg FDR p-values"})
-            candidates.extend(self._discover_correlations(df, numeric_cols))
-
-            yield ("stage", {"stage": "groups", "detail": "Measuring categorical subgroup deviations vs. population mean"})
-            candidates.extend(self._discover_group_differences(df, categorical_cols, numeric_cols))
-            candidates.extend(self._discover_category_numeric_relationships(df, categorical_cols, numeric_cols))
-
-            yield ("stage", {"stage": "time", "detail": "Scanning hourly, weekday, and monthly cyclical patterns"})
-            if datetime_cols:
-                candidates.extend(self._discover_time_patterns(df, datetime_cols, numeric_cols))
-
-            yield ("stage", {"stage": "interactions", "detail": "Testing factor combinations for non-additive effects"})
-            candidates.extend(self._discover_interactions(df, categorical_cols, numeric_cols))
-
-            yield ("stage", {"stage": "quality", "detail": "Auditing missingness, constants, near-duplicates, mixed types, and outliers"})
-            candidates.extend(
-                self._discover_data_quality(
-                    df,
-                    numeric_cols,
-                    exclude_cols=duplicate_copies,
-                    duplicate_pairs=duplicate_pairs,
-                )
-            )
+            for stage, detail, runner in self._build_sweep_stages(df):
+                yield ("stage", {"stage": stage, "detail": detail})
+                candidates.extend(runner())
 
             candidates_examined = len(candidates)
             ranked_candidates = self._rank_candidates(candidates)
@@ -241,7 +266,6 @@ class DiscoveryEngine:
             if len(self._candidate_cache) >= 32:
                 self._candidate_cache.clear()
             self._candidate_cache[cache_key] = (candidates_examined, copy.deepcopy(ranked_candidates))
-            _ = stage_events
 
         top_candidates = ranked_candidates[:pool_size]
         for c in top_candidates:
@@ -617,57 +641,126 @@ class DiscoveryEngine:
                 if cat_col == num_col:
                     continue
                 sub_df = df[[cat_col, num_col]].dropna()
-                if len(sub_df) < 15:
+                total_n = len(sub_df)
+                if total_n < 15:
                     continue
 
-
                 grouped = sub_df.groupby(cat_col, observed=True)[num_col]
-                valid_groups = [g for g, cnt in grouped.count().items() if cnt >= 3]
+                counts = grouped.count()
+                valid_groups = [g for g, cnt in counts.items() if cnt >= 3]
                 if len(valid_groups) < 2:
                     continue
 
-                group_means = grouped.mean().loc[valid_groups]
+                group_means = grouped.mean().loc[valid_groups].sort_values(ascending=False)
+                group_medians = grouped.median().loc[valid_groups]
+                overall_mean = float(sub_df[num_col].mean())
                 overall_std = float(sub_df[num_col].std(ddof=1))
                 if overall_std < 1e-6:
                     continue
 
-                spread = float(group_means.max() - group_means.min())
-                relative_spread = (spread / overall_std)
+                high_cat = str(group_means.index[0])
+                high_mean = float(group_means.iloc[0])
+                high_count = int(counts.loc[group_means.index[0]])
+                high_share = round((high_count / total_n) * 100.0, 1)
+                high_diff_pct = (
+                    round(((high_mean - overall_mean) / abs(overall_mean)) * 100.0, 1)
+                    if abs(overall_mean) > 1e-9
+                    else 0.0
+                )
+
+                low_cat = str(group_means.index[-1])
+                low_mean = float(group_means.iloc[-1])
+                low_count = int(counts.loc[group_means.index[-1]])
+                low_share = round((low_count / total_n) * 100.0, 1)
+                low_diff_pct = (
+                    round(((low_mean - overall_mean) / abs(overall_mean)) * 100.0, 1)
+                    if abs(overall_mean) > 1e-9
+                    else 0.0
+                )
+
+                spread = float(high_mean - low_mean)
+                relative_spread = spread / overall_std
 
                 if relative_spread >= 0.8:  # Spread across groups is >= 80% of total standard deviation
-                    breakdown = {
-                        str(g): {
-                            "mean": round(float(grouped.mean().loc[g]), 2),
-                            "count": int(grouped.count().loc[g]),
+                    ordered_groups = list(group_means.index)
+                    if len(ordered_groups) > 8:
+                        display_groups = ordered_groups[:4] + ordered_groups[-4:]
+                    else:
+                        display_groups = ordered_groups
+
+                    breakdown = {}
+                    for g in display_groups:
+                        m_val = float(group_means.loc[g])
+                        cnt_val = int(counts.loc[g])
+                        breakdown[str(g)] = {
+                            "mean": round(m_val, 2),
+                            "median": round(float(group_medians.loc[g]), 2),
+                            "count": cnt_val,
+                            "share_pct": round((cnt_val / total_n) * 100.0, 1),
+                            "diff_vs_overall_pct": (
+                                round(((m_val - overall_mean) / abs(overall_mean)) * 100.0, 1)
+                                if abs(overall_mean) > 1e-9
+                                else 0.0
+                            ),
                         }
-                        for g in valid_groups[:6]
-                    }
 
                     score = min(35.0, relative_spread * 15.0) + min(15.0, len(valid_groups) * 3.0)
+
+                    highest_group = {
+                        "category": high_cat,
+                        "mean": round(high_mean, 2),
+                        "count": high_count,
+                        "share_pct": high_share,
+                        "diff_vs_overall_pct": high_diff_pct,
+                    }
+                    lowest_group = {
+                        "category": low_cat,
+                        "mean": round(low_mean, 2),
+                        "count": low_count,
+                        "share_pct": low_share,
+                        "diff_vs_overall_pct": low_diff_pct,
+                    }
 
                     candidates.append({
                         "id": f"catnum_{cand_idx:03d}",
                         "type": "category_numeric",
-                        "title": f"Outcome Divergence: {num_col} by {cat_col}",
+                        "title": f"Category Extremes: {num_col} highest in '{high_cat}' vs '{low_cat}'",
                         "columns": [cat_col, num_col],
                         "metric": {
                             "spread": round(spread, 2),
                             "relative_spread_ratio": round(relative_spread, 2),
                             "groups_evaluated": len(valid_groups),
+                            "overall_mean": round(overall_mean, 2),
+                            "highest_category": high_cat,
+                            "highest_mean": round(high_mean, 2),
+                            "highest_diff_pct": high_diff_pct,
+                            "lowest_category": low_cat,
+                            "lowest_mean": round(low_mean, 2),
+                            "lowest_diff_pct": low_diff_pct,
                         },
                         "evidence": {
                             "category_column": cat_col,
                             "metric_column": num_col,
+                            "sample_size": total_n,
+                            "overall_mean": round(overall_mean, 2),
+                            "highest_group": highest_group,
+                            "lowest_group": lowest_group,
                             "group_breakdown": breakdown,
                             "max_difference": round(spread, 2),
                             "standard_deviation": round(overall_std, 2),
                             "description": (
-                                f"Average {num_col} ranges from {float(group_means.min()):.2f} to "
-                                f"{float(group_means.max()):.2f} across {len(valid_groups)} categories of "
-                                f"{cat_col} (spread = {spread:.2f}, {relative_spread:.2f}× overall σ)."
+                                f"Across {total_n:,} rows in {len(valid_groups)} categories of {cat_col}, "
+                                f"'{high_cat}' averages {high_mean:.2f} (n = {high_count:,}, {high_share:.1f}% of rows, "
+                                f"{high_diff_pct:+.1f}% vs overall mean {overall_mean:.2f}) while '{low_cat}' averages "
+                                f"{low_mean:.2f} (n = {low_count:,}, {low_share:.1f}% of rows, {low_diff_pct:+.1f}%), "
+                                f"a spread of {spread:.2f} ({relative_spread:.2f}× overall σ)."
                             ),
                         },
-                        "explanation": f"Average {num_col} shifts considerably across categories of {cat_col}, showing a maximum group difference of {spread:.2f}.",
+                        "explanation": (
+                            f"{num_col} differs sharply across {cat_col}: '{high_cat}' averages {high_mean:.2f} "
+                            f"({high_diff_pct:+.1f}% vs overall average) while '{low_cat}' averages {low_mean:.2f} "
+                            f"({low_diff_pct:+.1f}%)."
+                        ),
                         "caution": "Categorical distributions may reflect operational segmentation rather than direct structural drivers.",
                         "importance": "high" if relative_spread >= 1.2 else "medium",
                         "discovery_score": round(score, 2),
@@ -677,14 +770,31 @@ class DiscoveryEngine:
         return candidates
 
     # -------------------------------------------------------------------------
-    # 4. Time Patterns
+    # 4. Time Patterns (Cycle, Seasonality, Overall Trend, Actionable Deltas)
     # -------------------------------------------------------------------------
     def _discover_time_patterns(
         self, df: pd.DataFrame, datetime_cols: list[str], numeric_cols: list[str]
     ) -> list[dict[str, Any]]:
-        """Identifies cyclical patterns across hour of day, day of week, or month."""
+        """Identifies seasonality, peak/trough deltas vs average, and trend direction across time dimensions."""
         candidates = []
         cand_idx = 1
+
+        days_order = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+        day_rank = {d.lower(): i for i, d in enumerate(days_order)}
+        months_order = [
+            "January", "February", "March", "April", "May", "June",
+            "July", "August", "September", "October", "November", "December",
+        ]
+        month_rank = {m.lower(): i for i, m in enumerate(months_order)}
+
+        def _order_segments(segs: list[Any], dim_name: str) -> list[Any]:
+            if dim_name == "hour":
+                return sorted(segs, key=lambda s: int(s))
+            if dim_name == "day_of_week":
+                return sorted(segs, key=lambda s: day_rank.get(str(s).lower(), 99))
+            if dim_name == "month":
+                return sorted(segs, key=lambda s: month_rank.get(str(s).lower(), 99))
+            return sorted(segs, key=str)
 
         for dt_col in datetime_cols:
             parsed = pd.to_datetime(df[dt_col], errors="coerce")
@@ -710,7 +820,8 @@ class DiscoveryEngine:
                         continue
                     metric_series = df.loc[valid_dt_mask, num_col].dropna()
                     shared_idx = temp_df.index.intersection(metric_series.index)
-                    if len(shared_idx) < 15:
+                    sample_size = len(shared_idx)
+                    if sample_size < 15:
                         continue
 
                     eval_df = pd.DataFrame({
@@ -720,7 +831,7 @@ class DiscoveryEngine:
 
                     grouped = eval_df.groupby("dim", observed=True)["val"]
                     counts = grouped.count()
-                    valid_segs = [s for s, c in counts.items() if c >= 3]
+                    valid_segs = _order_segments([s for s, c in counts.items() if c >= 3], dim_name)
                     if len(valid_segs) < 2:
                         continue
 
@@ -729,44 +840,109 @@ class DiscoveryEngine:
                     if abs(overall_mean) < 1e-6:
                         continue
 
+                    ss_total = float(((eval_df["val"] - overall_mean) ** 2).sum())
+                    ss_between = float(sum(counts.loc[s] * ((float(means.loc[s]) - overall_mean) ** 2) for s in valid_segs))
+                    eta_sq = max(0.0, min(1.0, ss_between / ss_total)) if ss_total > 1e-12 else 0.0
+
                     spread = float(means.max() - means.min())
                     pct_spread = (spread / abs(overall_mean)) * 100.0
+                    is_seasonal = bool(eta_sq >= 0.03 or pct_spread >= 25.0)
 
-                    if pct_spread >= 25.0:  # Noticeable cycle deviation >= 25%
-                        peak_seg = str(means.idxmax())
-                        peak_val = float(means.max())
-                        low_seg = str(means.idxmin())
-                        low_val = float(means.min())
+                    # Ordered chronological trend within the temporal dimension
+                    y_vals = np.array([float(means.loc[s]) for s in valid_segs], dtype=float)
+                    trend_direction = "flat"
+                    slope_per_step = 0.0
+                    trend_r = 0.0
+                    if len(y_vals) >= 3 and float(np.std(y_vals)) > 1e-9:
+                        x_idx = np.arange(len(y_vals), dtype=float)
+                        slope_per_step = float(np.polyfit(x_idx, y_vals, 1)[0])
+                        r_val = float(np.corrcoef(x_idx, y_vals)[0, 1])
+                        if not math.isnan(r_val):
+                            trend_r = r_val
+                            if r_val >= 0.45 and slope_per_step > 0:
+                                trend_direction = "increasing"
+                            elif r_val <= -0.45 and slope_per_step < 0:
+                                trend_direction = "decreasing"
 
-                        score = min(35.0, pct_spread * 0.4) + 15.0
+                    if pct_spread >= 25.0 or (eta_sq >= 0.08 and pct_spread >= 15.0):
+                        peak_key = means.idxmax()
+                        low_key = means.idxmin()
+                        peak_seg = f"{int(peak_key):02d}:00" if dim_name == "hour" else str(peak_key)
+                        low_seg = f"{int(low_key):02d}:00" if dim_name == "hour" else str(low_key)
+                        peak_val = float(means.loc[peak_key])
+                        low_val = float(means.loc[low_key])
+                        peak_count = int(counts.loc[peak_key])
+                        low_count = int(counts.loc[low_key])
+
+                        peak_vs_overall = ((peak_val - overall_mean) / abs(overall_mean)) * 100.0
+                        trough_vs_overall = ((low_val - overall_mean) / abs(overall_mean)) * 100.0
+
+                        score = min(35.0, pct_spread * 0.4) + min(12.0, eta_sq * 50.0) + 15.0
+                        dim_title = dim_name.replace("_", " ").title()
 
                         candidates.append({
                             "id": f"time_{cand_idx:03d}",
                             "type": "time_pattern",
-                            "title": f"Cyclical Time Pattern: {num_col} by {dim_name.replace('_', ' ').title()}",
+                            "title": f"{num_col} peaks at {peak_seg} ({peak_vs_overall:+.1f}% vs {dim_title.lower()} average)",
                             "columns": [dt_col, num_col],
                             "metric": {
                                 "temporal_unit": dim_name,
                                 "peak_segment": peak_seg,
                                 "peak_mean": round(peak_val, 2),
+                                "peak_vs_overall_pct": round(peak_vs_overall, 1),
                                 "trough_segment": low_seg,
                                 "trough_mean": round(low_val, 2),
+                                "trough_vs_overall_pct": round(trough_vs_overall, 1),
+                                "overall_mean": round(overall_mean, 2),
                                 "spread_percentage": round(pct_spread, 1),
+                                "seasonality_strength": round(eta_sq, 4),
+                                "trend_direction": trend_direction,
                             },
                             "evidence": {
                                 "datetime_column": dt_col,
+                                "metric_column": num_col,
                                 "temporal_unit": dim_name,
-                                "peak": {"segment": peak_seg, "mean": round(peak_val, 2)},
-                                "trough": {"segment": low_seg, "mean": round(low_val, 2)},
-                                "segment_means": {str(k): round(float(v), 2) for k, v in means.items()},
+                                "sample_size": sample_size,
+                                "overall_mean": round(overall_mean, 2),
+                                "peak": {
+                                    "segment": peak_seg,
+                                    "mean": round(peak_val, 2),
+                                    "count": peak_count,
+                                    "vs_overall_pct": round(peak_vs_overall, 1),
+                                },
+                                "trough": {
+                                    "segment": low_seg,
+                                    "mean": round(low_val, 2),
+                                    "count": low_count,
+                                    "vs_overall_pct": round(trough_vs_overall, 1),
+                                },
+                                "seasonality": {
+                                    "eta_squared": round(eta_sq, 4),
+                                    "is_seasonal": is_seasonal,
+                                    "buckets_evaluated": len(valid_segs),
+                                },
+                                "trend": {
+                                    "direction": trend_direction,
+                                    "slope_per_step": round(slope_per_step, 3),
+                                    "r": round(trend_r, 3),
+                                },
+                                "segment_means": {str(k): round(float(means.loc[k]), 2) for k in valid_segs},
+                                "segment_counts": {str(k): int(counts.loc[k]) for k in valid_segs},
                                 "description": (
-                                    f"{num_col} peaks at {peak_seg} (mean {peak_val:.2f}) and troughs at "
-                                    f"{low_seg} (mean {low_val:.2f}), a {pct_spread:.1f}% cyclical swing across {dim_name}."
+                                    f"Across {sample_size:,} records, {num_col} peaks at {peak_seg} "
+                                    f"(mean {peak_val:.2f}, {peak_vs_overall:+.1f}% vs overall average {overall_mean:.2f}) "
+                                    f"and troughs at {low_seg} (mean {low_val:.2f}, {trough_vs_overall:+.1f}%), "
+                                    f"a {pct_spread:.1f}% swing across {dim_name} "
+                                    f"(seasonality eta² = {eta_sq:.3f}, ordered trend: {trend_direction})."
                                 ),
                             },
-                            "explanation": f"{num_col} exhibits cyclical differences across {dim_name.replace('_', ' ')}, peaking at '{peak_seg}' ({peak_val:.2f}) and dipping at '{low_seg}' ({low_val:.2f}).",
+                            "explanation": (
+                                f"{num_col} peaks at '{peak_seg}' ({peak_vs_overall:+.1f}% relative to the "
+                                f"{dim_title.lower()} average of {overall_mean:.2f}) and drops lowest at '{low_seg}' "
+                                f"({trough_vs_overall:+.1f}%), with seasonality eta² = {eta_sq:.3f} and an {trend_direction} cycle slope."
+                            ),
                             "caution": "Time-based patterns can be sensitive to reporting schedules, holidays, or seasonal artifacts.",
-                            "importance": "medium",
+                            "importance": "high" if (pct_spread >= 40.0 or eta_sq >= 0.10) else "medium",
                             "discovery_score": round(score, 2),
                         })
                         cand_idx += 1
@@ -1121,6 +1297,793 @@ class DiscoveryEngine:
         return candidates
 
     # -------------------------------------------------------------------------
+    # 7. Trend & Change-Point Analysis
+    # -------------------------------------------------------------------------
+    def _bucket_time_series(self, dt_series: pd.Series) -> tuple[str, pd.Series]:
+        """Selects an adaptive chronological period granularity yielding ~6-30 buckets."""
+        for gran, freq in (("month", "M"), ("week", "W"), ("day", "D")):
+            try:
+                periods = dt_series.dt.to_period(freq)
+                n_uniq = int(periods.nunique())
+                if 6 <= n_uniq <= 36:
+                    labels = periods.apply(lambda p: p.start_time.strftime("%Y-%m") if gran == "month" else p.start_time.strftime("%Y-%m-%d"))
+                    return gran, labels
+            except Exception:
+                continue
+
+        # Adaptive equal-time quantile bins when timestamps span hours or many years
+        dt_min = dt_series.min()
+        elapsed = (dt_series - dt_min).dt.total_seconds()
+        total_span = float(elapsed.max())
+        if total_span <= 0:
+            return "period", pd.Series(dtype=str)
+
+        n_bins = min(14, max(6, len(dt_series) // 15))
+        edges = np.linspace(0.0, total_span, n_bins + 1)
+        bin_idx = np.clip(np.digitize(elapsed.to_numpy(), edges[:-1], right=False) - 1, 0, n_bins - 1)
+        bin_starts = [
+            (dt_min + pd.Timedelta(seconds=float(edges[b]))).strftime("%Y-%m-%d")
+            for b in range(n_bins)
+        ]
+        # Disambiguate repeated calendar dates within sub-day ranges
+        if len(set(bin_starts)) < len(bin_starts):
+            bin_starts = [
+                (dt_min + pd.Timedelta(seconds=float(edges[b]))).strftime("%Y-%m-%d %H:%M")
+                for b in range(n_bins)
+            ]
+        labels = pd.Series([bin_starts[b] for b in bin_idx], index=dt_series.index)
+        return "period", labels
+
+    def _discover_trend_changes(
+        self, df: pd.DataFrame, datetime_cols: list[str], numeric_cols: list[str]
+    ) -> list[dict[str, Any]]:
+        """Detects directional linear trends and discrete level shifts (change points) over time."""
+        candidates: list[dict[str, Any]] = []
+        raw_hits: list[dict[str, Any]] = []
+        total_series_tested = 0
+
+        if not datetime_cols or not numeric_cols:
+            return candidates
+
+        for dt_col in datetime_cols:
+            parsed = pd.to_datetime(df[dt_col], errors="coerce")
+            valid_dt_mask = parsed.notna()
+            if int(valid_dt_mask.sum()) < 20:
+                continue
+
+            dt_valid = parsed[valid_dt_mask]
+            if dt_valid.min() == dt_valid.max():
+                continue
+
+            granularity, period_labels = self._bucket_time_series(dt_valid)
+            if period_labels.empty:
+                continue
+
+            for num_col in numeric_cols:
+                if num_col == dt_col:
+                    continue
+                val_series = pd.to_numeric(df.loc[valid_dt_mask, num_col], errors="coerce")
+                aligned = pd.DataFrame({"period": period_labels, "dt": dt_valid, "val": val_series}).dropna()
+                sample_size = len(aligned)
+                if sample_size < 20:
+                    continue
+
+                grouped = aligned.groupby("period", sort=True)["val"]
+                counts = grouped.count()
+                valid_periods = [p for p, cnt in counts.items() if cnt >= 3]
+                if len(valid_periods) < 6:
+                    continue
+
+                valid_periods.sort()
+                means = np.array([float(grouped.mean().loc[p]) for p in valid_periods], dtype=float)
+                period_counts = [int(counts.loc[p]) for p in valid_periods]
+                overall_mean = float(aligned["val"].mean())
+                overall_std = float(aligned["val"].std(ddof=1))
+                if overall_std < 1e-9:
+                    continue
+
+                total_series_tested += 1
+                k = len(means)
+                x_idx = np.arange(k, dtype=float)
+                slope = float(np.polyfit(x_idx, means, 1)[0])
+                trend_r = float(np.corrcoef(x_idx, means)[0, 1]) if float(np.std(means)) > 1e-9 else 0.0
+                if math.isnan(trend_r):
+                    trend_r = 0.0
+                trend_p = _calculate_pearson_p_value(trend_r, k)
+
+                total_delta = slope * (k - 1)
+                pct_change = (
+                    (total_delta / abs(overall_mean)) * 100.0
+                    if abs(overall_mean) > 1e-9
+                    else 0.0
+                )
+                delta_sigma = abs(total_delta) / overall_std
+
+                # Single change-point scan across interior split indices
+                ss_total = float(np.sum((means - float(np.mean(means))) ** 2))
+                best_split: Optional[dict[str, Any]] = None
+                if ss_total > 1e-12 and k >= 6:
+                    for split_idx in range(2, k - 1):
+                        before_m = means[:split_idx]
+                        after_m = means[split_idx:]
+                        ss_within = float(
+                            np.sum((before_m - float(np.mean(before_m))) ** 2)
+                            + np.sum((after_m - float(np.mean(after_m))) ** 2)
+                        )
+                        r2_step = 1.0 - (ss_within / ss_total)
+                        if best_split is None or r2_step > best_split["r2_step"]:
+                            b_mean = float(np.mean(before_m))
+                            a_mean = float(np.mean(after_m))
+                            shift_abs = a_mean - b_mean
+                            shift_pct = (
+                                (shift_abs / abs(b_mean)) * 100.0
+                                if abs(b_mean) > 1e-9
+                                else 0.0
+                            )
+                            best_split = {
+                                "split_idx": split_idx,
+                                "at_period": str(valid_periods[split_idx]),
+                                "before_mean": b_mean,
+                                "after_mean": a_mean,
+                                "shift_abs": shift_abs,
+                                "shift_pct": shift_pct,
+                                "before_periods": split_idx,
+                                "after_periods": k - split_idx,
+                                "r2_step": r2_step,
+                            }
+
+                has_cp = False
+                p_shift = 1.0
+                if best_split is not None and best_split["r2_step"] >= 0.45 and abs(best_split["shift_pct"]) >= 15.0:
+                    split_p = best_split["at_period"]
+                    before_vals = aligned.loc[aligned["period"] < split_p, "val"].to_numpy(dtype=float)
+                    after_vals = aligned.loc[aligned["period"] >= split_p, "val"].to_numpy(dtype=float)
+                    if len(before_vals) >= 6 and len(after_vals) >= 6:
+                        se_diff = math.sqrt(
+                            float(np.var(before_vals, ddof=1)) / len(before_vals)
+                            + float(np.var(after_vals, ddof=1)) / len(after_vals)
+                        )
+                        if se_diff > 1e-9:
+                            p_shift = _normal_cdf_p_two_tailed((float(np.mean(after_vals)) - float(np.mean(before_vals))) / se_diff)
+                    if p_shift < 0.01:
+                        has_cp = True
+
+                has_trend = abs(trend_r) >= 0.60 and trend_p < 0.05 and (abs(pct_change) >= 12.0 or delta_sigma >= 0.35)
+                if not (has_trend or has_cp):
+                    continue
+
+                if has_trend:
+                    slope_direction = "increasing" if slope > 0 else "decreasing"
+                else:
+                    slope_direction = "shift_only"
+
+                effective_p = min(trend_p, p_shift) if has_cp and has_trend else (trend_p if has_trend else p_shift)
+                raw_hits.append({
+                    "dt_col": dt_col,
+                    "num_col": num_col,
+                    "granularity": granularity,
+                    "sample_size": sample_size,
+                    "valid_periods": valid_periods,
+                    "means": means,
+                    "period_counts": period_counts,
+                    "slope": slope,
+                    "total_delta": total_delta,
+                    "pct_change": pct_change,
+                    "delta_sigma": delta_sigma,
+                    "trend_r": trend_r,
+                    "trend_p": trend_p,
+                    "has_cp": has_cp,
+                    "best_split": best_split,
+                    "p_shift": p_shift,
+                    "slope_direction": slope_direction,
+                    "effective_p": effective_p,
+                })
+
+        if not raw_hits:
+            return candidates
+
+        q_vals = _bh_adjust([h["effective_p"] for h in raw_hits], total_tests=total_series_tested)
+        cand_idx = 1
+        for hit, q_val in zip(raw_hits, q_vals):
+            if total_series_tested >= 10 and q_val >= 0.05:
+                continue
+
+            dt_col = hit["dt_col"]
+            num_col = hit["num_col"]
+            gran = hit["granularity"]
+            periods = hit["valid_periods"]
+            means = hit["means"]
+            counts = hit["period_counts"]
+            has_cp = hit["has_cp"]
+            cp = hit["best_split"]
+            slope_dir = hit["slope_direction"]
+            trend_r = hit["trend_r"]
+            pct_change = hit["pct_change"]
+            effective_p = hit["effective_p"]
+
+            series_points = [
+                {"period": str(p), "mean": round(float(m), 2), "count": int(c)}
+                for p, m, c in zip(periods, means, counts)
+            ]
+
+            cp_payload: dict[str, Any] = {"detected": False}
+            if has_cp and cp is not None:
+                cp_payload = {
+                    "detected": True,
+                    "at_period": cp["at_period"],
+                    "before_mean": round(cp["before_mean"], 2),
+                    "after_mean": round(cp["after_mean"], 2),
+                    "shift_abs": round(cp["shift_abs"], 2),
+                    "shift_pct": round(cp["shift_pct"], 1),
+                    "before_periods": cp["before_periods"],
+                    "after_periods": cp["after_periods"],
+                    "variance_explained_r2": round(cp["r2_step"], 3),
+                }
+
+            trend_strength = abs(trend_r) * 28.0
+            shift_strength = min(20.0, abs(cp["shift_pct"]) * 0.3) if (has_cp and cp is not None) else 0.0
+            score = min(55.0, trend_strength + shift_strength + (8.0 if effective_p < 0.01 else 0.0))
+
+            cp_text = (
+                f" with a regime shift at {cp['at_period']} ({cp['shift_pct']:+.1f}% from "
+                f"{cp['before_mean']:.2f} to {cp['after_mean']:.2f})"
+                if has_cp and cp is not None
+                else ""
+            )
+
+            candidates.append({
+                "id": f"trend_{cand_idx:03d}",
+                "type": "trend_change",
+                "title": (
+                    f"{'Regime Shift & ' if has_cp else ''}Trend: {num_col} over {dt_col} "
+                    f"({pct_change:+.1f}% span)"
+                ),
+                "columns": [dt_col, num_col],
+                "metric": {
+                    "slope_direction": slope_dir,
+                    "slope_per_period": round(hit["slope"], 3),
+                    "pct_change_over_span": round(pct_change, 1),
+                    "trend_r": round(trend_r, 3),
+                    "p_value": round(effective_p, 5),
+                    "p_value_adjusted": round(q_val, 5),
+                    "has_change_point": has_cp,
+                    "change_point_period": cp["at_period"] if (has_cp and cp is not None) else None,
+                    "shift_pct": round(cp["shift_pct"], 1) if (has_cp and cp is not None) else None,
+                },
+                "evidence": {
+                    "datetime_column": dt_col,
+                    "metric_column": num_col,
+                    "sample_size": hit["sample_size"],
+                    "period_granularity": gran,
+                    "periods_evaluated": len(periods),
+                    "start_period": str(periods[0]),
+                    "end_period": str(periods[-1]),
+                    "start_period_mean": round(float(means[0]), 2),
+                    "end_period_mean": round(float(means[-1]), 2),
+                    "slope_per_period": round(hit["slope"], 3),
+                    "total_trend_delta": round(hit["total_delta"], 2),
+                    "pct_change_over_span": round(pct_change, 1),
+                    "trend_r": round(trend_r, 3),
+                    "p_value": round(effective_p, 5),
+                    "p_value_adjusted": round(q_val, 5),
+                    "change_point": cp_payload,
+                    "series_points": series_points,
+                    "description": (
+                        f"Across {len(periods)} {gran} periods ({hit['sample_size']:,} rows), "
+                        f"{num_col} changes by {hit['slope']:+.2f} per {gran} ({pct_change:+.1f}% end-to-end, "
+                        f"r = {trend_r:.2f}, p = {effective_p:.4f}){cp_text}."
+                    ),
+                },
+                "explanation": (
+                    f"{num_col} exhibits a {slope_dir.replace('_', ' ')} trajectory across {gran}ly periods of "
+                    f"{dt_col} ({pct_change:+.1f}% over the observed window){cp_text}."
+                ),
+                "caution": "Chronological trends or shifts may reflect external seasonality, pricing changes, or sampling mix rather than persistent trajectory.",
+                "importance": "high" if (abs(trend_r) >= 0.75 or (has_cp and cp and abs(cp["shift_pct"]) >= 30.0)) else "medium",
+                "discovery_score": round(score, 2),
+            })
+            cand_idx += 1
+
+        return candidates
+
+    # -------------------------------------------------------------------------
+    # 8. Outlier Drivers (Explaining Extreme >3x IQR Rows Deterministically)
+    # -------------------------------------------------------------------------
+    def _discover_outlier_drivers(
+        self, df: pd.DataFrame, numeric_cols: list[str], categorical_cols: list[str]
+    ) -> list[dict[str, Any]]:
+        """Identifies features that distinguish >3x IQR extreme rows from normal rows."""
+        candidates: list[dict[str, Any]] = []
+        raw_driver_tests: list[dict[str, Any]] = []
+
+        if len(df) < 30 or not numeric_cols:
+            return candidates
+
+        for target_col in numeric_cols:
+            series = pd.to_numeric(df[target_col], errors="coerce").dropna()
+            if len(series) < 30:
+                continue
+
+            q1 = float(series.quantile(0.25))
+            q3 = float(series.quantile(0.75))
+            iqr = q3 - q1
+            if iqr <= 1e-6:
+                continue
+
+            lower_fence = q1 - 3.0 * iqr
+            upper_fence = q3 + 3.0 * iqr
+            numeric_all = pd.to_numeric(df[target_col], errors="coerce")
+            outlier_mask = (numeric_all < lower_fence) | (numeric_all > upper_fence)
+            non_outlier_mask = numeric_all.notna() & (~outlier_mask)
+
+            outlier_count = int(outlier_mask.sum())
+            non_outlier_count = int(non_outlier_mask.sum())
+            total_valid = outlier_count + non_outlier_count
+            if outlier_count < 5 or total_valid == 0 or (outlier_count / total_valid) > 0.15:
+                continue
+
+            # Test categorical drivers (concentration lift in outlier set)
+            for cat_col in categorical_cols:
+                if cat_col == target_col:
+                    continue
+                out_cats = df.loc[outlier_mask, cat_col].dropna()
+                non_cats = df.loc[non_outlier_mask, cat_col].dropna()
+                n_out = len(out_cats)
+                n_non = len(non_cats)
+                if n_out < 5 or n_non < 15:
+                    continue
+
+                out_counts = out_cats.value_counts()
+                non_counts = non_cats.value_counts()
+                for seg, cnt_out in out_counts.items():
+                    if int(cnt_out) < 3:
+                        continue
+                    cnt_non = int(non_counts.get(seg, 0))
+                    p_out = float(cnt_out) / n_out
+                    p_non = float(cnt_non) / n_non
+                    diff = p_out - p_non
+                    enrichment = p_out / max(p_non, 1.0 / (n_non + 1))
+                    if p_out < 0.25 or enrichment < 1.75 or diff < 0.15:
+                        continue
+
+                    p_pool = (float(cnt_out) + cnt_non) / (n_out + n_non)
+                    se = math.sqrt(max(1e-12, p_pool * (1.0 - p_pool) * (1.0 / n_out + 1.0 / n_non)))
+                    p_val = _normal_cdf_p_two_tailed(diff / se)
+                    if p_val >= 0.01:
+                        continue
+
+                    raw_driver_tests.append({
+                        "target_col": target_col,
+                        "lower_fence": lower_fence,
+                        "upper_fence": upper_fence,
+                        "outlier_count": outlier_count,
+                        "non_outlier_count": non_outlier_count,
+                        "driver_col": cat_col,
+                        "driver_kind": "categorical",
+                        "driver_value": str(seg),
+                        "outlier_val": round(p_out * 100.0, 1),
+                        "non_outlier_val": round(p_non * 100.0, 1),
+                        "effect_ratio": enrichment,
+                        "p_value": p_val,
+                        "strength_score": min(40.0, enrichment * 10.0) + min(20.0, diff * 30.0),
+                    })
+
+            # Test numeric drivers (Welch separation between outlier and non-outlier sets)
+            for num_col in numeric_cols:
+                if num_col == target_col:
+                    continue
+                pair_valid = df[[target_col, num_col]].dropna()
+                if len(pair_valid) >= 20:
+                    r_check = float(pair_valid[target_col].corr(pair_valid[num_col]))
+                    if not math.isnan(r_check) and abs(r_check) >= 0.995:
+                        continue
+
+                out_vals = pd.to_numeric(df.loc[outlier_mask, num_col], errors="coerce").dropna().to_numpy(dtype=float)
+                non_vals = pd.to_numeric(df.loc[non_outlier_mask, num_col], errors="coerce").dropna().to_numpy(dtype=float)
+                if len(out_vals) < 5 or len(non_vals) < 15:
+                    continue
+
+                out_mean = float(np.mean(out_vals))
+                non_mean = float(np.mean(non_vals))
+                non_std = float(np.std(non_vals, ddof=1))
+                out_var = float(np.var(out_vals, ddof=1))
+                if non_std < 1e-6:
+                    continue
+
+                cohens_d = abs(out_mean - non_mean) / non_std
+                se = math.sqrt(max(1e-12, out_var / len(out_vals) + (non_std ** 2) / len(non_vals)))
+                p_val = _normal_cdf_p_two_tailed((out_mean - non_mean) / se)
+                if cohens_d < 0.75 or p_val >= 0.01:
+                    continue
+
+                raw_driver_tests.append({
+                    "target_col": target_col,
+                    "lower_fence": lower_fence,
+                    "upper_fence": upper_fence,
+                    "outlier_count": outlier_count,
+                    "non_outlier_count": non_outlier_count,
+                    "driver_col": num_col,
+                    "driver_kind": "numeric",
+                    "driver_value": None,
+                    "outlier_val": round(out_mean, 2),
+                    "non_outlier_val": round(non_mean, 2),
+                    "effect_ratio": cohens_d,
+                    "p_value": p_val,
+                    "strength_score": min(45.0, cohens_d * 18.0) + (10.0 if p_val < 0.001 else 0.0),
+                })
+
+        if not raw_driver_tests:
+            return candidates
+
+        q_vals = _bh_adjust([t["p_value"] for t in raw_driver_tests])
+        by_target: dict[str, list[dict[str, Any]]] = {}
+        for test, q_val in zip(raw_driver_tests, q_vals):
+            if len(raw_driver_tests) >= 10 and q_val >= 0.05:
+                continue
+            test["p_value_adjusted"] = q_val
+            by_target.setdefault(test["target_col"], []).append(test)
+
+        cand_idx = 1
+        for target_col, tests in by_target.items():
+            tests.sort(key=lambda t: t["strength_score"], reverse=True)
+            top = tests[0]
+            secondary = []
+            seen_sec = {top["driver_col"]}
+            for t in tests[1:]:
+                if t["driver_col"] in seen_sec:
+                    continue
+                seen_sec.add(t["driver_col"])
+                secondary.append({
+                    "column": t["driver_col"],
+                    "kind": t["driver_kind"],
+                    "focal_segment": t["driver_value"],
+                    "outlier_value": t["outlier_val"],
+                    "non_outlier_value": t["non_outlier_val"],
+                    "effect_ratio": round(t["effect_ratio"], 2),
+                    "p_value": round(t["p_value"], 5),
+                })
+                if len(secondary) >= 2:
+                    break
+
+            driver_col = top["driver_col"]
+            if top["driver_kind"] == "categorical":
+                title = f"Outlier Driver: {driver_col}='{top['driver_value']}' concentrates {target_col} extremes"
+                comp_groups = [
+                    {"group": f"Non-Outliers ({top['driver_value']})", "value": top["non_outlier_val"]},
+                    {"group": f"Outliers ({top['driver_value']})", "value": top["outlier_val"]},
+                ]
+                desc = (
+                    f"Among {top['outlier_count']:,} extreme (> 3× IQR) rows in {target_col}, "
+                    f"{top['outlier_val']:.1f}% occur in {driver_col} = '{top['driver_value']}' "
+                    f"versus {top['non_outlier_val']:.1f}% of the {top['non_outlier_count']:,} normal rows "
+                    f"({top['effect_ratio']:.2f}× concentration, p = {top['p_value']:.4f})."
+                )
+            else:
+                title = f"Outlier Driver: '{driver_col}' separates extreme {target_col} rows"
+                comp_groups = [
+                    {"group": f"Non-Outliers (mean {driver_col})", "value": top["non_outlier_val"]},
+                    {"group": f"Outliers (mean {driver_col})", "value": top["outlier_val"]},
+                ]
+                desc = (
+                    f"Across {top['outlier_count']:,} extreme (> 3× IQR) rows in {target_col}, "
+                    f"{driver_col} averages {top['outlier_val']:.2f} compared to {top['non_outlier_val']:.2f} "
+                    f"in {top['non_outlier_count']:,} normal rows (Cohen's d = {top['effect_ratio']:.2f}, p = {top['p_value']:.4f})."
+                )
+
+            candidates.append({
+                "id": f"odrv_{cand_idx:03d}",
+                "type": "outlier_drivers",
+                "title": title,
+                "columns": [target_col, driver_col],
+                "metric": {
+                    "target_column": target_col,
+                    "driver_column": driver_col,
+                    "driver_kind": top["driver_kind"],
+                    "outlier_count": top["outlier_count"],
+                    "non_outlier_count": top["non_outlier_count"],
+                    "driver_value": top["driver_value"],
+                    "outlier_share_pct": top["outlier_val"],
+                    "non_outlier_share_pct": top["non_outlier_val"],
+                    "effect_ratio": round(top["effect_ratio"], 2),
+                    "p_value": round(top["p_value"], 5),
+                    "p_value_adjusted": round(top["p_value_adjusted"], 5),
+                },
+                "evidence": {
+                    "target_column": target_col,
+                    "iqr_upper_fence": round(top["upper_fence"], 2),
+                    "iqr_lower_fence": round(top["lower_fence"], 2),
+                    "outlier_count": top["outlier_count"],
+                    "non_outlier_count": top["non_outlier_count"],
+                    "top_driver": {
+                        "column": driver_col,
+                        "kind": top["driver_kind"],
+                        "focal_segment": top["driver_value"],
+                        "outlier_value": top["outlier_val"],
+                        "non_outlier_value": top["non_outlier_val"],
+                        "effect_ratio": round(top["effect_ratio"], 2),
+                        "p_value": round(top["p_value"], 5),
+                    },
+                    "secondary_drivers": secondary,
+                    "comparison_groups": comp_groups,
+                    "description": desc,
+                },
+                "explanation": f"Extreme > 3× IQR values in {target_col} are strongly associated with differences in {driver_col}.",
+                "caution": "Association between extreme records and this feature does not prove causation; outliers may reflect shared operational edge cases.",
+                "importance": "high" if top["strength_score"] >= 35.0 else "medium",
+                "discovery_score": round(min(50.0, top["strength_score"]), 2),
+            })
+            cand_idx += 1
+
+        return candidates
+
+    # -------------------------------------------------------------------------
+    # 9. Simple Predictive Signal Discovery (Bivariate Power, NOT a Full Model)
+    # -------------------------------------------------------------------------
+    def _discover_predictive_signals(
+        self, df: pd.DataFrame, numeric_cols: list[str], categorical_cols: list[str]
+    ) -> list[dict[str, Any]]:
+        """Identifies single predictors showing strong bivariate predictive power over target columns."""
+        candidates: list[dict[str, Any]] = []
+        raw_signals: list[dict[str, Any]] = []
+        total_pairs_tested = 0
+
+        # A. Numeric targets (explained by numeric R² or categorical ANOVA eta²)
+        for target_col in numeric_cols:
+            t_series = pd.to_numeric(df[target_col], errors="coerce").dropna()
+            if len(t_series) < 20 or float(t_series.std(ddof=1)) < 1e-6 or t_series.nunique() <= 2:
+                continue
+
+            for pred_col in numeric_cols:
+                if pred_col == target_col:
+                    continue
+                pair = df[[pred_col, target_col]].apply(pd.to_numeric, errors="coerce").dropna()
+                n = len(pair)
+                if n < 20 or float(pair[pred_col].var()) <= 1e-6 or float(pair[target_col].var()) <= 1e-6:
+                    continue
+                r = float(pair[pred_col].corr(pair[target_col]))
+                if math.isnan(r) or math.isinf(r):
+                    continue
+                total_pairs_tested += 1
+                abs_r = abs(r)
+                r2 = abs_r ** 2
+                if r2 < 0.20 or abs_r >= 0.995:
+                    continue
+                p_val = _calculate_pearson_p_value(r, n)
+                if p_val >= 0.01:
+                    continue
+
+                raw_signals.append({
+                    "target_col": target_col,
+                    "target_kind": "numeric",
+                    "predictor_col": pred_col,
+                    "predictor_kind": "numeric",
+                    "signal_metric": "r_squared",
+                    "strength": r2,
+                    "pearson_r": r,
+                    "accuracy_lift_pct": None,
+                    "sample_size": n,
+                    "p_value": p_val,
+                })
+
+            for pred_col in categorical_cols:
+                if pred_col == target_col:
+                    continue
+                sub = df[[pred_col, target_col]].dropna()
+                sub[target_col] = pd.to_numeric(sub[target_col], errors="coerce")
+                sub = sub.dropna()
+                n = len(sub)
+                if n < 20:
+                    continue
+                grouped = sub.groupby(pred_col, observed=True)[target_col]
+                counts = grouped.count()
+                valid = [g for g, c in counts.items() if c >= 3]
+                if len(valid) < 2:
+                    continue
+                filtered = sub[sub[pred_col].isin(valid)]
+                n_f = len(filtered)
+                overall_mean = float(filtered[target_col].mean())
+                ss_total = float(((filtered[target_col] - overall_mean) ** 2).sum())
+                if ss_total <= 1e-12:
+                    continue
+                total_pairs_tested += 1
+                g_means = filtered.groupby(pred_col, observed=True)[target_col].mean()
+                g_counts = filtered.groupby(pred_col, observed=True)[target_col].count()
+                ss_between = float(sum(g_counts.loc[g] * ((g_means.loc[g] - overall_mean) ** 2) for g in g_means.index))
+                eta_sq = max(0.0, min(1.0, ss_between / ss_total))
+                if eta_sq < 0.20:
+                    continue
+
+                k_grp = len(g_means)
+                ss_within = max(1e-12, ss_total - ss_between)
+                f_stat = (ss_between / max(1, k_grp - 1)) / (ss_within / max(1, n_f - k_grp))
+                # Wilson-Hilferty / normal z check on F
+                if f_stat < 5.0:
+                    continue
+                z_approx = math.sqrt(max(0.0, f_stat))
+                p_val = _normal_cdf_p_two_tailed(z_approx)
+                if p_val >= 0.01:
+                    continue
+
+                raw_signals.append({
+                    "target_col": target_col,
+                    "target_kind": "numeric",
+                    "predictor_col": pred_col,
+                    "predictor_kind": "categorical",
+                    "signal_metric": "eta_squared",
+                    "strength": eta_sq,
+                    "pearson_r": None,
+                    "accuracy_lift_pct": None,
+                    "sample_size": n_f,
+                    "p_value": p_val,
+                })
+
+        # B. Low-cardinality categorical targets (predictable via categorical Cramér's V or numeric separation)
+        for target_col in categorical_cols:
+            t_nonnull = df[target_col].dropna()
+            vc = t_nonnull.value_counts()
+            if len(t_nonnull) < 25 or not (2 <= len(vc) <= 6) or int(vc.min()) < 5:
+                continue
+            baseline_acc = float(vc.iloc[0]) / len(t_nonnull)
+            if baseline_acc > 0.90:
+                continue
+
+            for pred_col in categorical_cols:
+                if pred_col == target_col:
+                    continue
+                sub = df[[pred_col, target_col]].dropna()
+                n = len(sub)
+                if n < 25:
+                    continue
+                ct = pd.crosstab(sub[pred_col], sub[target_col])
+                if ct.shape[0] < 2 or ct.shape[1] < 2 or ct.shape[0] > 20:
+                    continue
+                total_pairs_tested += 1
+                obs = ct.to_numpy(dtype=float)
+                row_sums = obs.sum(axis=1, keepdims=True)
+                col_sums = obs.sum(axis=0, keepdims=True)
+                exp = (row_sums @ col_sums) / n
+                if (exp <= 0).any():
+                    continue
+                chi2 = float(np.sum(((obs - exp) ** 2) / exp))
+                min_dim = min(ct.shape[0] - 1, ct.shape[1] - 1)
+                v_sq = min(1.0, chi2 / (n * max(1, min_dim)))
+                rule_acc = float(obs.max(axis=1).sum()) / n
+                base_sub = float(obs.sum(axis=0).max()) / n
+                lift_pct = (rule_acc - base_sub) * 100.0
+                if v_sq < 0.15 or lift_pct < 5.0:
+                    continue
+                df_chi = max(1, (ct.shape[0] - 1) * (ct.shape[1] - 1))
+                z_chi = math.sqrt(2.0 * chi2) - math.sqrt(max(0.0, 2.0 * df_chi - 1.0))
+                p_val = _normal_cdf_p_two_tailed(z_chi) if z_chi > 0 else 1.0
+                if p_val >= 0.01:
+                    continue
+
+                raw_signals.append({
+                    "target_col": target_col,
+                    "target_kind": "categorical",
+                    "predictor_col": pred_col,
+                    "predictor_kind": "categorical",
+                    "signal_metric": "cramers_v_squared",
+                    "strength": v_sq,
+                    "pearson_r": None,
+                    "accuracy_lift_pct": round(lift_pct, 1),
+                    "baseline_acc_pct": round(base_sub * 100.0, 1),
+                    "rule_acc_pct": round(rule_acc * 100.0, 1),
+                    "sample_size": n,
+                    "p_value": p_val,
+                })
+
+        if not raw_signals:
+            return candidates
+
+        q_vals = _bh_adjust([s["p_value"] for s in raw_signals], total_tests=total_pairs_tested)
+        valid_signals: list[dict[str, Any]] = []
+        for sig, q_val in zip(raw_signals, q_vals):
+            if total_pairs_tested >= 10 and q_val >= 0.05:
+                continue
+            sig["p_value_adjusted"] = q_val
+            valid_signals.append(sig)
+
+        if not valid_signals:
+            return candidates
+
+        # Group by target column, avoiding symmetric A->B / B->A duplicate pairs
+        valid_signals.sort(key=lambda s: s["strength"], reverse=True)
+        seen_unordered: set[frozenset] = set()
+        by_target: dict[str, list[dict[str, Any]]] = {}
+        for sig in valid_signals:
+            pair_key = frozenset((sig["target_col"], sig["predictor_col"]))
+            if pair_key in seen_unordered:
+                continue
+            seen_unordered.add(pair_key)
+            by_target.setdefault(sig["target_col"], []).append(sig)
+
+        cand_idx = 1
+        for target_col, preds in list(by_target.items())[:5]:
+            top = preds[0]
+            pred_col = top["predictor_col"]
+            strength = top["strength"]
+            metric_name = top["signal_metric"]
+            pct_var = round(strength * 100.0, 1)
+
+            top_predictors = [
+                {
+                    "column": p["predictor_col"],
+                    "kind": p["predictor_kind"],
+                    "metric": p["signal_metric"],
+                    "strength": round(p["strength"], 4),
+                    "p_value": round(p["p_value"], 5),
+                }
+                for p in preds[:3]
+            ]
+
+            score = min(42.0, strength * 42.0) + (8.0 if top["p_value"] < 0.001 else 0.0)
+            if metric_name == "cramers_v_squared":
+                desc = (
+                    f"Across {top['sample_size']:,} rows, {pred_col} alone separates classes of '{target_col}' "
+                    f"(Cramér's V² = {strength:.3f}, simple accuracy lift +{top['accuracy_lift_pct']:.1f} pp over "
+                    f"{top['baseline_acc_pct']:.1f}% majority baseline, p = {top['p_value']:.4f}). "
+                    "Note: this is a single-variable signal, not a full trained model."
+                )
+            elif metric_name == "eta_squared":
+                desc = (
+                    f"Across {top['sample_size']:,} rows, categorical feature '{pred_col}' alone accounts for "
+                    f"{pct_var:.1f}% of variance in '{target_col}' (ANOVA eta² = {strength:.3f}, p = {top['p_value']:.4f}). "
+                    "Note: this is a single-variable signal, not a full trained model."
+                )
+            else:
+                desc = (
+                    f"Across {top['sample_size']:,} rows, '{pred_col}' alone accounts for "
+                    f"{pct_var:.1f}% of linear variance in '{target_col}' (R² = {strength:.3f}, "
+                    f"r = {top['pearson_r']:.2f}, p = {top['p_value']:.4f}). "
+                    "Note: this is a single-variable signal, not a full trained model."
+                )
+
+            candidates.append({
+                "id": f"pred_{cand_idx:03d}",
+                "type": "predictive_signal",
+                "title": f"Simple Predictive Signal: '{pred_col}' predicts '{target_col}' ({metric_name} = {strength:.2f})",
+                "columns": [target_col, pred_col],
+                "metric": {
+                    "target_column": target_col,
+                    "target_kind": top["target_kind"],
+                    "predictor_column": pred_col,
+                    "predictor_kind": top["predictor_kind"],
+                    "signal_metric": metric_name,
+                    "signal_strength": round(strength, 4),
+                    "accuracy_lift_pct": top["accuracy_lift_pct"],
+                    "p_value": round(top["p_value"], 5),
+                    "p_value_adjusted": round(top["p_value_adjusted"], 5),
+                    "is_simple_signal_only": True,
+                },
+                "evidence": {
+                    "target_column": target_col,
+                    "target_kind": top["target_kind"],
+                    "predictor_column": pred_col,
+                    "predictor_kind": top["predictor_kind"],
+                    "sample_size": top["sample_size"],
+                    "signal_metric": metric_name,
+                    "variance_explained_pct": pct_var,
+                    "pearson_r": round(top["pearson_r"], 4) if top["pearson_r"] is not None else None,
+                    "p_value": round(top["p_value"], 5),
+                    "p_value_adjusted": round(top["p_value_adjusted"], 5),
+                    "is_simple_bivariate_signal": True,
+                    "top_predictors": top_predictors,
+                    "description": desc,
+                },
+                "explanation": (
+                    f"'{pred_col}' carries a strong standalone signal for predicting '{target_col}' "
+                    f"({pct_var:.1f}% {metric_name} strength), though multivariable validation is still needed."
+                ),
+                "caution": "Simple bivariate predictive signal only—not a cross-validated multivariable model; check for target leakage or confounders before forecasting.",
+                "importance": "high" if strength >= 0.40 else "medium",
+                "discovery_score": round(score, 2),
+            })
+            cand_idx += 1
+
+        return candidates
+
+    # -------------------------------------------------------------------------
     # Deterministic Candidate Ranking & Redundancy Filter
     # -------------------------------------------------------------------------
     def _rank_candidates(self, candidates: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -1180,6 +2143,9 @@ class DiscoveryEngine:
             "time_pattern",
             "interaction",
             "category_numeric",
+            "trend_change",
+            "outlier_drivers",
+            "predictive_signal",
         ]
 
         ranked: list[dict[str, Any]] = []
@@ -1305,13 +2271,17 @@ class DiscoveryEngine:
             "5. Return EXACTLY the requested number of findings when enough valid candidates exist. "
             "Only return fewer if there are genuinely fewer high-quality candidates than requested.\n"
             "6. Prefer diversity across types. When quality is similar, include different types "
-            "(correlation, group_difference, category_numeric, time_pattern, interaction, data_quality) "
-            "rather than many of the same type.\n\n"
+            "(correlation, group_difference, category_numeric, time_pattern, trend_change, "
+            "interaction, data_quality, outlier_drivers, predictive_signal) "
+            "rather than many of the same type.\n"
+            "7. For predictive_signal findings, always state explicitly that it is a simple single-feature "
+            "signal, not a full multivariable predictive model.\n\n"
             "SELECTION PRIORITY (highest -> lowest):\n"
             "A. Large, statistically clear effects that a domain user would act on "
             "(strong correlations, large % group differences, high relative spread, clear time peaks/troughs).\n"
             "B. Data-quality issues that threaten analysis validity "
-            "(high missingness, exact/near-duplicate columns, mixed types, constant columns, extreme outliers).\n"
+            "(high missingness, exact/near-duplicate columns, mixed types, constant columns, extreme outliers). "
+            "Do NOT drop a data_quality extreme-outlier finding just because an outlier_drivers finding exists for the same column.\n"
             "C. Non-obvious structure (interactions, category x numeric divergence) even if scores are moderate.\n"
             "D. Avoid near-duplicates: do not pick two findings that use the exact same column pair "
             "unless they measure genuinely different phenomena.\n\n"
@@ -1493,6 +2463,43 @@ class DiscoveryEngine:
     # -------------------------------------------------------------------------
     # Visualization Specification Builder
     # -------------------------------------------------------------------------
+    def _build_scatter_spec(
+        self, df: pd.DataFrame, col_x: str, col_y: str, title: Optional[str] = None
+    ) -> Optional[dict[str, Any]]:
+        """Builds a bounded deterministic scatter specification for two numeric columns."""
+        if col_x not in df.columns or col_y not in df.columns:
+            return None
+
+        paired = df[[col_x, col_y]].dropna()
+        n = len(paired)
+        if n < 2:
+            return None
+
+        if n > 500:
+            indices = np.linspace(0, n - 1, 400).astype(int)
+            sampled = paired.iloc[indices]
+        else:
+            sampled = paired
+
+        chart_data = []
+        for _, row in sampled.iterrows():
+            val_x = row[col_x]
+            val_y = row[col_y]
+            chart_data.append({
+                col_x: round(float(val_x), 4) if isinstance(val_x, (float, np.floating)) else int(val_x),
+                col_y: round(float(val_y), 4) if isinstance(val_y, (float, np.floating)) else int(val_y),
+            })
+
+        return {
+            "chart_type": "scatter",
+            "title": title or f"{col_x.replace('_', ' ').title()} vs {col_y.replace('_', ' ').title()}",
+            "x_label": col_x.replace("_", " ").title(),
+            "y_label": col_y.replace("_", " ").title(),
+            "x_key": col_x,
+            "y_key": col_y,
+            "data": chart_data,
+        }
+
     def _build_visualization(self, df: pd.DataFrame, candidate: dict[str, Any]) -> Optional[dict[str, Any]]:
         """Constructs bounded, deterministic visualization specification based on discovery category."""
         c_type = candidate.get("type")
@@ -1501,43 +2508,7 @@ class DiscoveryEngine:
         try:
             # 1. Numeric Correlation -> Scatter Plot
             if c_type == "correlation" and len(cols) >= 2:
-                col_a, col_b = cols[0], cols[1]
-                if col_a not in df.columns or col_b not in df.columns:
-                    return None
-
-                paired = df[[col_a, col_b]].dropna()
-                n = len(paired)
-                if n < 2:
-                    return None
-
-                # Bounded deterministic sampling:
-                # If n <= 500: use all relevant points
-                # If n > 500: deterministically sample down to ~400 points
-                if n > 500:
-                    indices = np.linspace(0, n - 1, 400).astype(int)
-                    sampled = paired.iloc[indices]
-                else:
-                    sampled = paired
-
-                chart_data = []
-                for _, row in sampled.iterrows():
-                    val_a = row[col_a]
-                    val_b = row[col_b]
-                    chart_data.append({
-                        col_a: round(float(val_a), 4) if isinstance(val_a, (float, np.floating)) else int(val_a),
-                        col_b: round(float(val_b), 4) if isinstance(val_b, (float, np.floating)) else int(val_b),
-                    })
-
-                title = f"{col_a.replace('_', ' ').title()} vs {col_b.replace('_', ' ').title()}"
-                return {
-                    "chart_type": "scatter",
-                    "title": title,
-                    "x_label": col_a.replace("_", " ").title(),
-                    "y_label": col_b.replace("_", " ").title(),
-                    "x_key": col_a,
-                    "y_key": col_b,
-                    "data": chart_data,
-                }
+                return self._build_scatter_spec(df, cols[0], cols[1])
 
             # 2. Group Difference -> Bar Chart
             elif c_type == "group_difference" and len(cols) >= 2:
@@ -1710,6 +2681,116 @@ class DiscoveryEngine:
 
             # 6. Data Quality -> No chart (return None)
             elif c_type == "data_quality":
+                return None
+
+            # 7. Trend & Change Point -> Line Chart over Chronological Periods
+            elif c_type == "trend_change" and len(cols) >= 2:
+                dt_col, num_col = cols[0], cols[1]
+                series_points = candidate.get("evidence", {}).get("series_points", [])
+                if len(series_points) < 2:
+                    return None
+                chart_data = [
+                    {"period": str(pt["period"]), num_col: round(float(pt["mean"]), 2)}
+                    for pt in series_points
+                ]
+                return {
+                    "chart_type": "line",
+                    "title": f"{num_col.replace('_', ' ').title()} Trend across {dt_col.replace('_', ' ').title()}",
+                    "x_label": "Period",
+                    "y_label": f"Average {num_col.replace('_', ' ').title()}",
+                    "x_key": "period",
+                    "y_key": num_col,
+                    "data": chart_data,
+                }
+
+            # 8. Outlier Drivers -> Bar Chart comparing Outlier vs Non-Outlier Sets
+            elif c_type == "outlier_drivers" and len(cols) >= 2:
+                target_col, driver_col = cols[0], cols[1]
+                driver_kind = candidate.get("metric", {}).get("driver_kind", "categorical")
+                comp_groups = candidate.get("evidence", {}).get("comparison_groups", [])
+                if len(comp_groups) < 2:
+                    return None
+                y_key = "driver_share_pct" if driver_kind == "categorical" else driver_col
+                y_label = (
+                    f"{driver_col.replace('_', ' ').title()} Share (%)"
+                    if driver_kind == "categorical"
+                    else f"Mean {driver_col.replace('_', ' ').title()}"
+                )
+                chart_data = [
+                    {"segment": str(g["group"]), y_key: round(float(g["value"]), 2)}
+                    for g in comp_groups
+                ]
+                return {
+                    "chart_type": "bar",
+                    "title": f"{driver_col.replace('_', ' ').title()} in Outliers vs Normal {target_col.replace('_', ' ').title()}",
+                    "x_label": "Row Group",
+                    "y_label": y_label,
+                    "x_key": "segment",
+                    "y_key": y_key,
+                    "data": chart_data,
+                }
+
+            # 9. Simple Predictive Signal -> Scatter (num->num) or Bar (cat->num / cat->cat)
+            elif c_type == "predictive_signal" and len(cols) >= 2:
+                target_col, pred_col = cols[0], cols[1]
+                metric = candidate.get("metric", {})
+                t_kind = metric.get("target_kind", "numeric")
+                p_kind = metric.get("predictor_kind", "numeric")
+                if target_col not in df.columns or pred_col not in df.columns:
+                    return None
+
+                if t_kind == "numeric" and p_kind == "numeric":
+                    return self._build_scatter_spec(
+                        df,
+                        pred_col,
+                        target_col,
+                        title=f"Predictive Signal: {pred_col.replace('_', ' ').title()} -> {target_col.replace('_', ' ').title()}",
+                    )
+                if t_kind == "numeric" and p_kind == "categorical":
+                    sub_df = df[[pred_col, target_col]].dropna()
+                    grouped = sub_df.groupby(pred_col, observed=True)[target_col].mean()
+                    if len(grouped) < 2:
+                        return None
+                    if len(grouped) > 10:
+                        top_cats = list(sub_df[pred_col].value_counts().head(10).index)
+                        grouped = grouped.loc[[c for c in top_cats if c in grouped.index]]
+                    chart_data = [{pred_col: str(k), target_col: round(float(v), 2)} for k, v in grouped.items()]
+                    return {
+                        "chart_type": "bar",
+                        "title": f"Predicted Mean {target_col.replace('_', ' ').title()} by {pred_col.replace('_', ' ').title()}",
+                        "x_label": pred_col.replace("_", " ").title(),
+                        "y_label": f"Average {target_col.replace('_', ' ').title()}",
+                        "x_key": pred_col,
+                        "y_key": target_col,
+                        "data": chart_data,
+                    }
+                if t_kind == "categorical" and p_kind == "categorical":
+                    sub_df = df[[pred_col, target_col]].dropna()
+                    vc = sub_df[target_col].value_counts()
+                    if vc.empty:
+                        return None
+                    focal_class = vc.index[0]
+                    rates = (
+                        sub_df.assign(_hit=(sub_df[target_col] == focal_class).astype(float) * 100.0)
+                        .groupby(pred_col, observed=True)["_hit"]
+                        .mean()
+                    )
+                    if len(rates) < 2:
+                        return None
+                    if len(rates) > 10:
+                        top_cats = list(sub_df[pred_col].value_counts().head(10).index)
+                        rates = rates.loc[[c for c in top_cats if c in rates.index]]
+                    y_key = "target_rate_pct"
+                    chart_data = [{pred_col: str(k), y_key: round(float(v), 1)} for k, v in rates.items()]
+                    return {
+                        "chart_type": "bar",
+                        "title": f"Rate of '{focal_class}' in {target_col} by {pred_col}",
+                        "x_label": pred_col.replace("_", " ").title(),
+                        "y_label": f"'{focal_class}' Rate (%)",
+                        "x_key": pred_col,
+                        "y_key": y_key,
+                        "data": chart_data,
+                    }
                 return None
 
             return None

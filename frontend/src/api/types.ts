@@ -3,8 +3,11 @@ export type DiscoveryCategory =
   | 'group_difference'
   | 'category_numeric'
   | 'time_pattern'
+  | 'trend_change'
   | 'interaction'
   | 'data_quality'
+  | 'outlier_drivers'
+  | 'predictive_signal'
   | string;
 
 export type ImportanceLevel = 'high' | 'medium' | 'low' | string;
