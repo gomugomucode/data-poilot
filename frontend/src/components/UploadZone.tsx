@@ -97,13 +97,12 @@ export const UploadZone: React.FC<UploadZoneProps> = ({
           </div>
 
           <h1 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-[var(--text)] leading-[1.12]">
-            Stop guessing what to ask your dataset.
+            Upload a file. DataPilot finds the interesting patterns automatically — no questions needed.
           </h1>
 
           <p className="text-sm sm:text-base text-[var(--text-muted)] leading-relaxed max-w-lg">
-            Upload a CSV or Excel table. DataPilot runs six deterministic statistical
-            sweeps in Python, filters out noise and duplicate columns, and pairs verified
-            evidence with cautious AI interpretation.
+            Add a CSV or Excel table and DataPilot runs nine deterministic Python sweeps,
+            filters noise, and pairs verified evidence with cautious AI interpretation.
           </p>
 
           {/* Subtle hairline trust ledger (no box soup) */}
@@ -113,7 +112,7 @@ export const UploadZone: React.FC<UploadZoneProps> = ({
                 01 • Sweeps
               </dt>
               <dd className="text-[var(--text)] font-medium text-right">
-                Correlations, subgroups, time cycles, interactions &amp; quality
+                Relationships, trends, outliers, predictive signals &amp; data quality
               </dd>
             </div>
             <div className="py-2.5 flex items-baseline justify-between gap-4">

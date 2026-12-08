@@ -1,0 +1,36 @@
+{
+  "planted": [
+    {
+      "id": "S1",
+      "name": "service_volume rises with day-70 regime shift",
+      "type": "trend_change",
+      "required_columns": [
+        "timestamp",
+        "service_volume"
+      ]
+    },
+    {
+      "id": "S2",
+      "name": "Priority tier concentrates extreme ticket_total outliers",
+      "type": "outlier_drivers",
+      "required_columns": [
+        "ticket_total",
+        "tier"
+      ]
+    },
+    {
+      "id": "S3",
+      "name": "utilization_score predicts resolution_hours linearly",
+      "type": "predictive_signal",
+      "required_columns": [
+        "resolution_hours",
+        "utilization_score"
+      ]
+    }
+  ],
+  "decoy_columns": [
+    "random_noise",
+    "random_code",
+    "customer_age"
+  ]
+}

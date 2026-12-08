@@ -11,6 +11,8 @@ import {
   Layers,
   AlertTriangle,
   BarChart3,
+  Activity,
+  Target,
 } from 'lucide-react';
 
 interface LandingShowcaseProps {
@@ -91,6 +93,36 @@ const SWEEPS: SweepSpec[] = [
     output: 'Provides actionable column-level remediation context, null rates, outlier bounds, and exact record counts.',
     icon: AlertTriangle,
   },
+  {
+    id: 'trend_change',
+    code: 'SWEEP 07',
+    label: 'Trends & Regime Shifts',
+    badge: 'trend_change',
+    rule: 'Finds sustained chronological rises or falls and abrupt level shifts in numeric outcomes over time.',
+    safeguard: 'Requires a strong directional trend or a statistically supported change point, with multiple-testing adjustment when many series are tested.',
+    output: 'Shows change across the observed period, trend direction, and any detected shift point.',
+    icon: Activity,
+  },
+  {
+    id: 'outlier_drivers',
+    code: 'SWEEP 08',
+    label: 'Outlier Drivers',
+    badge: 'outlier_drivers',
+    rule: 'Compares extreme values beyond 3× IQR fences with typical records to identify features that distinguish them.',
+    safeguard: 'Requires meaningful concentration or group separation and applies false-discovery control across driver tests.',
+    output: 'Reports the number of extreme records, the strongest differentiating feature, and its measured effect.',
+    icon: Target,
+  },
+  {
+    id: 'predictive_signal',
+    code: 'SWEEP 09',
+    label: 'Single-Feature Signals',
+    badge: 'predictive_signal',
+    rule: 'Checks whether one feature alone has a strong relationship with a numeric or categorical outcome.',
+    safeguard: 'Applies minimum signal-strength and significance thresholds; it is not a trained or validated prediction model.',
+    output: 'Shows a simple signal-strength measure and distinguishes it from model accuracy.',
+    icon: Sparkles,
+  },
 ];
 
 const WORKFLOW_STEPS = [
@@ -110,16 +142,16 @@ const WORKFLOW_STEPS = [
   },
   {
     num: '03',
-    title: 'Stream 6 Python sweeps',
+    title: 'Stream 9 Python sweeps',
     detail:
-      'Watch real-time Server-Sent Events progress across all 6 deterministic sweeps, followed by ID-checked AI synthesis.',
+      'Watch real-time Server-Sent Events progress across all 9 deterministic sweeps, followed by ID-checked AI synthesis.',
     artifact: 'Verified candidates',
   },
   {
     num: '04',
     title: 'Audit, investigate & export',
     detail:
-      'Ask multi-turn follow-up questions on any card, vote Useful / Not useful to tune future ranking, and export Markdown or Print / PDF.',
+      'Review the evidence first; optionally explore a finding further, give feedback, and export Markdown or Print / PDF.',
     artifact: '.md & PDF report',
   },
 ];
@@ -128,7 +160,7 @@ const COMPARISON_ROWS = [
   {
     dimension: 'Cold-start workflow',
     generic: 'Blank prompt box — you have to guess what questions to ask first.',
-    datapilot: 'Autonomous 6-sweep scan investigates the whole table before you type a word.',
+    datapilot: 'Autonomous 9-sweep scan investigates the whole table before you type a word.',
   },
   {
     dimension: 'Where numbers come from',
@@ -214,7 +246,7 @@ export const LandingShowcase: React.FC<LandingShowcaseProps> = ({
                 CI Verification Gate
               </dt>
               <dd className="mt-2 font-display text-2xl sm:text-3xl font-bold text-[var(--text)] tabular-nums">
-                65 tests
+                70 tests
               </dd>
               <p className="mt-1 text-xs text-[var(--text-muted)] leading-snug">
                 Automated pytest suite + multi-seed benchmark enforced on every push
@@ -224,7 +256,7 @@ export const LandingShowcase: React.FC<LandingShowcaseProps> = ({
         </div>
       </section>
 
-      {/* Section 01: What DataPilot Is & Interactive 6-Sweep Engine */}
+      {/* Section 01: What DataPilot Is & Interactive 9-Sweep Engine */}
       <section id="what-it-is" className="scroll-mt-20 space-y-6">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
           {/* Left: Editorial Concept + Trust Split Diagram */}
@@ -284,12 +316,12 @@ export const LandingShowcase: React.FC<LandingShowcaseProps> = ({
             </div>
           </div>
 
-          {/* Right: Interactive 6-Sweep Inspector */}
+          {/* Right: Interactive 9-Sweep Inspector */}
           <div className="lg:col-span-7 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 sm:p-6 shadow-2xs space-y-5">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-[var(--border)]">
               <div>
                 <h3 className="font-display text-base font-bold text-[var(--text)]">
-                  Six Deterministic Analytical Sweeps
+                  Nine Deterministic Analytical Sweeps
                 </h3>
                 <p className="text-xs text-[var(--text-muted)]">
                   Select any sweep below to inspect its exact statistical threshold and safeguard.

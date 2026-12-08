@@ -2157,7 +2157,9 @@ class DiscoveryEngine:
             if cat_list:
                 cand = cat_list[0]
                 if cand["id"] not in seen_ids:
-                    cand["rank_reason"] = f"Top {cat_type.replace('_', ' ')} signal (guaranteed category diversity)"
+                    label = cat_type.replace("_", " ")
+                    suffix = "" if label.endswith("signal") else " signal"
+                    cand["rank_reason"] = f"Top {label}{suffix} (guaranteed category diversity)"
                     ranked.append(cand)
                     seen_ids.add(cand["id"])
 

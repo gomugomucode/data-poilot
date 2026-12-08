@@ -85,6 +85,71 @@ def build(rows: int, seed: int) -> pd.DataFrame:
     return df
 
 
+def build_new_sweeps(rows: int = 1200, seed: int = 42) -> pd.DataFrame:
+    """Builds a synthetic benchmark dataset with planted trend_change, outlier_drivers,
+
+    predictive_signal, and pure-noise decoy columns for CI verification.
+    """
+    rng = np.random.default_rng(seed)
+    start = pd.Timestamp("2026-01-01")
+    day_offsets = rng.integers(0, 120, size=rows)
+    hours = rng.integers(9, 21, size=rows)
+    ts = (start + pd.to_timedelta(day_offsets, "D") + pd.to_timedelta(hours, "h")).sort_values()
+
+    df = pd.DataFrame({"timestamp": ts})
+    day_num = (df["timestamp"] - start).dt.days.to_numpy()
+
+    # 1. Planted trend_change: service_volume rises with a day-70 regime shift
+    df["service_volume"] = (
+        80.0 + 0.45 * day_num + np.where(day_num >= 70, 55.0, 0.0) + rng.normal(0, 8.0, rows)
+    ).round(1)
+
+    # 2. Planted outlier_drivers: >3x IQR outliers in ticket_total concentrated in Priority tier
+    df["tier"] = rng.choice(["Standard", "Plus", "Priority"], size=rows, p=[0.55, 0.25, 0.20])
+    ticket = rng.normal(120.0, 12.0, size=rows)
+    priority_idx = df.index[df["tier"] == "Priority"].to_numpy()
+    extreme_idx = rng.choice(priority_idx, size=min(24, len(priority_idx)), replace=False)
+    ticket[extreme_idx] = rng.uniform(520.0, 740.0, size=len(extreme_idx))
+    df["ticket_total"] = np.round(ticket, 2)
+
+    # 3. Planted predictive_signal: utilization_score strongly explains resolution_hours
+    utilization = rng.uniform(10.0, 95.0, size=rows)
+    resolution = 12.0 + 0.65 * utilization + rng.normal(0, 5.5, size=rows)
+    df["utilization_score"] = np.round(utilization, 2)
+    df["resolution_hours"] = np.round(resolution, 2)
+
+    # Pure-noise decoy columns (should produce 0 non-data_quality false positives)
+    df["customer_age"] = rng.integers(18, 68, size=rows)
+    df["random_noise"] = np.round(rng.uniform(0.0, 100.0, size=rows), 2)
+    df["random_code"] = rng.choice(["A", "B", "C", "D"], size=rows)
+    return df
+
+
+NEW_SWEEPS_GROUND_TRUTH = {
+    "planted": [
+        {
+            "id": "S1",
+            "name": "service_volume rises with day-70 regime shift",
+            "type": "trend_change",
+            "required_columns": ["timestamp", "service_volume"],
+        },
+        {
+            "id": "S2",
+            "name": "Priority tier concentrates extreme ticket_total outliers",
+            "type": "outlier_drivers",
+            "required_columns": ["ticket_total", "tier"],
+        },
+        {
+            "id": "S3",
+            "name": "utilization_score predicts resolution_hours linearly",
+            "type": "predictive_signal",
+            "required_columns": ["resolution_hours", "utilization_score"],
+        },
+    ],
+    "decoy_columns": ["random_noise", "random_code", "customer_age"],
+}
+
+
 GROUND_TRUTH = {
     "planted": [
         {"id": "P1", "name": "Evening (19-21h) orders are ~45% larger", "type": "time_pattern",
@@ -122,7 +187,13 @@ def main() -> None:
     df.to_csv(a.out, index=False)
     with open("ground_truth.json", "w", encoding="utf-8") as f:
         json.dump(GROUND_TRUTH, f, indent=2)
-    print(f"Wrote {a.out} ({len(df)} rows, {df.shape[1]} cols) and ground_truth.json")
+
+    df_new = build_new_sweeps(rows=1200, seed=a.seed)
+    df_new.to_csv("new_sweeps_benchmark.csv", index=False)
+    with open("ground_truth_new_sweeps.json", "w", encoding="utf-8") as f:
+        json.dump(NEW_SWEEPS_GROUND_TRUTH, f, indent=2)
+
+    print(f"Wrote {a.out} ({len(df)} rows, {df.shape[1]} cols), ground_truth.json, new_sweeps_benchmark.csv, and ground_truth_new_sweeps.json")
 
 
 if __name__ == "__main__":

@@ -15,6 +15,7 @@ import {
   ThumbsUp,
   ThumbsDown,
   RefreshCw,
+  ShieldCheck,
 } from 'lucide-react';
 import type { ChatResponse, DiscoveryFinding } from '../api/types';
 import { investigateFinding, submitFindingFeedback } from '../api/discovery';
@@ -58,14 +59,16 @@ interface DiscoveryCardProps {
   finding: DiscoveryFinding;
   orderNumber: number;
   datasetId?: string;
+  initiallyExpandEvidence?: boolean;
 }
 
 export const DiscoveryCard: React.FC<DiscoveryCardProps> = ({
   finding,
   orderNumber,
   datasetId,
+  initiallyExpandEvidence = false,
 }) => {
-  const [isEvidenceExpanded, setIsEvidenceExpanded] = useState(false);
+  const [isEvidenceExpanded, setIsEvidenceExpanded] = useState(initiallyExpandEvidence);
   const [showRawJson, setShowRawJson] = useState(false);
   const [hasCopied, setHasCopied] = useState(false);
 
@@ -159,6 +162,16 @@ export const DiscoveryCard: React.FC<DiscoveryCardProps> = ({
 
   const typeConfig = getTypeBadge(type);
   const TypeIcon = typeConfig.icon;
+  const scoreMatch = rank_reason?.match(/\(([^)]+)\)$/);
+  const readableRankReason = rank_reason
+    ? rank_reason.startsWith('Top ') && rank_reason.endsWith('(guaranteed category diversity)')
+      ? `Included to ensure the report covers ${type.replace(/_/g, ' ')} findings.`
+      : rank_reason.startsWith('Ranked by cross-type normalized score')
+      ? `Ranked across all finding types using a normalized score of ${scoreMatch?.[1] ?? '—'}.`
+      : rank_reason.startsWith('Deterministic back-fill')
+      ? 'Added by the deterministic ranking system to meet the requested report depth.'
+      : rank_reason
+    : null;
 
   const pythonEvidenceText =
     evidence?.description ||
@@ -178,6 +191,12 @@ export const DiscoveryCard: React.FC<DiscoveryCardProps> = ({
         }) displays mean ${metric?.group_mean} versus population mean ${
           metric?.overall_mean
         } (delta = ${metric?.percentage_difference}%).`
+      : type === 'trend_change'
+      ? `Chronological analysis shows ${metric?.pct_change_over_span ?? 'significant'}% change over observed periods (r = ${metric?.trend_r ?? '—'}).`
+      : type === 'outlier_drivers'
+      ? `Across ${metric?.outlier_count ?? 'extreme'} rows (>3× IQR), ${metric?.driver_column} shows strong separation (effect = ${metric?.effect_ratio ?? '—'}).`
+      : type === 'predictive_signal'
+      ? `Standalone single-feature signal (${metric?.signal_metric ?? 'strength'} = ${metric?.signal_strength ?? '—'}); not a trained multivariable model.`
       : `Deterministic mathematical evaluation computed across features: ${(
           columns || []
         ).join(', ')}.`);
@@ -299,6 +318,11 @@ export const DiscoveryCard: React.FC<DiscoveryCardProps> = ({
         )}
       </div>
 
+      <div className="mb-2 inline-flex items-center gap-1 rounded-full border border-teal-200 bg-teal-50 px-2 py-0.5 text-[10px] font-mono font-semibold text-[var(--signal-teal)]">
+        <ShieldCheck className="h-3 w-3" aria-hidden="true" />
+        <span>Python-computed · Deterministic</span>
+      </div>
+
       {/* Finding Title */}
       <h3 className="font-display text-base sm:text-lg font-bold text-[var(--text)] tracking-tight leading-snug">
         {title}
@@ -393,7 +417,11 @@ export const DiscoveryCard: React.FC<DiscoveryCardProps> = ({
             <div>
               <span className="text-[var(--text-muted)] text-[11px]">Peak:</span>{' '}
               <strong className="text-[var(--signal-teal)] font-mono font-semibold tabular-nums">
-                {metric.peak_segment} ({metric.peak_mean})
+                {metric.peak_segment} ({metric.peak_mean}
+                {metric.peak_vs_overall_pct !== undefined
+                  ? `, ${Number(metric.peak_vs_overall_pct) > 0 ? '+' : ''}${metric.peak_vs_overall_pct}% vs avg`
+                  : ''}
+                )
               </strong>
             </div>
             <div>
@@ -408,6 +436,14 @@ export const DiscoveryCard: React.FC<DiscoveryCardProps> = ({
                 +{metric.spread_percentage}%
               </strong>
             </div>
+            {metric.seasonality_strength !== undefined && (
+              <div>
+                <span className="text-[var(--text-muted)] text-[11px]">Seasonality (η²):</span>{' '}
+                <span className="text-[var(--text)] font-mono font-semibold tabular-nums">
+                  {metric.seasonality_strength}
+                </span>
+              </div>
+            )}
           </>
         )}
 
@@ -523,6 +559,27 @@ export const DiscoveryCard: React.FC<DiscoveryCardProps> = ({
 
         {type === 'category_numeric' && (
           <>
+            {metric.highest_category !== undefined && (
+              <div>
+                <span className="text-[var(--text-muted)] text-[11px]">Highest:</span>{' '}
+                <strong className="text-[var(--signal-teal)] font-semibold tabular-nums">
+                  {metric.highest_category} ({metric.highest_mean}
+                  {metric.highest_diff_pct !== undefined
+                    ? `, ${Number(metric.highest_diff_pct) > 0 ? '+' : ''}${metric.highest_diff_pct}%`
+                    : ''}
+                  )
+                </strong>
+              </div>
+            )}
+            {metric.lowest_category !== undefined && (
+              <div>
+                <span className="text-[var(--text-muted)] text-[11px]">Lowest:</span>{' '}
+                <span className="text-[var(--text)] font-mono tabular-nums">
+                  {metric.lowest_category} ({metric.lowest_mean}
+                  {metric.lowest_diff_pct !== undefined ? `, ${metric.lowest_diff_pct}%` : ''})
+                </span>
+              </div>
+            )}
             <div>
               <span className="text-[var(--text-muted)] text-[11px]">Max Spread:</span>{' '}
               <strong className="text-[var(--text)] font-mono font-bold tabular-nums">
@@ -535,6 +592,143 @@ export const DiscoveryCard: React.FC<DiscoveryCardProps> = ({
                 {metric.relative_spread_ratio}σ
               </span>
             </div>
+          </>
+        )}
+
+        {type === 'trend_change' && (
+          <>
+            <div>
+              <span className="text-[var(--text-muted)] text-[11px]">Trend:</span>{' '}
+              <strong className="text-[var(--text)] font-semibold capitalize">
+                {metric.slope_direction === 'shift_only'
+                  ? 'Level shift'
+                  : metric.slope_direction || 'Change over time'}
+              </strong>
+            </div>
+            <div>
+              <span className="text-[var(--text-muted)] text-[11px]">Change across period:</span>{' '}
+              <strong className="text-[var(--accent)] font-mono font-bold tabular-nums">
+                {Number(metric.pct_change_over_span) > 0 ? '+' : ''}
+                {metric.pct_change_over_span ?? '—'}%
+              </strong>
+            </div>
+            {metric.has_change_point && (
+              <div>
+                <span className="text-[var(--text-muted)] text-[11px]">Level shift:</span>{' '}
+                <strong className="text-[var(--text)] font-mono font-semibold tabular-nums">
+                  {metric.change_point_period} ({Number(metric.shift_pct) > 0 ? '+' : ''}
+                  {metric.shift_pct}%)
+                </strong>
+              </div>
+            )}
+            {metric.p_value_adjusted !== undefined && (
+              <div>
+                <span className="text-[var(--text-muted)] text-[11px]">FDR-adjusted p:</span>{' '}
+                <strong className="text-[var(--text)] font-mono font-semibold tabular-nums">
+                  {metric.p_value_adjusted}
+                </strong>
+              </div>
+            )}
+          </>
+        )}
+
+        {type === 'outlier_drivers' && (
+          <>
+            <div>
+              <span className="text-[var(--text-muted)] text-[11px]">Extreme records:</span>{' '}
+              <strong className="text-[var(--text)] font-mono font-semibold tabular-nums">
+                {metric.outlier_count !== undefined && metric.outlier_count !== null
+                  ? Number(metric.outlier_count).toLocaleString()
+                  : '—'}
+              </strong>
+            </div>
+            {metric.driver_kind === 'categorical' ? (
+              <>
+                <div>
+                  <span className="text-[var(--text-muted)] text-[11px]">Driver segment:</span>{' '}
+                  <strong className="text-[var(--text)] font-semibold">
+                    {metric.driver_column ?? '—'} = {metric.driver_value ?? '—'}
+                  </strong>
+                </div>
+                <div>
+                  <span className="text-[var(--text-muted)] text-[11px]">Share (extreme vs usual):</span>{' '}
+                  <strong className="text-[var(--text)] font-mono font-semibold tabular-nums">
+                    {metric.outlier_share_pct ?? '—'}% vs {metric.non_outlier_share_pct ?? '—'}%
+                  </strong>
+                </div>
+                <div>
+                  <span className="text-[var(--text-muted)] text-[11px]">Concentration:</span>{' '}
+                  <strong className="text-[var(--text)] font-mono font-semibold tabular-nums">
+                    {metric.effect_ratio}×
+                  </strong>
+                </div>
+              </>
+            ) : (
+              <>
+                <div>
+                  <span className="text-[var(--text-muted)] text-[11px]">Driver:</span>{' '}
+                  <strong className="text-[var(--text)] font-semibold">
+                    {metric.driver_column ?? '—'}
+                  </strong>
+                </div>
+                <div>
+                  <span className="text-[var(--text-muted)] text-[11px]">Driver mean (extreme vs usual):</span>{' '}
+                  <strong className="text-[var(--text)] font-mono font-semibold tabular-nums">
+                    {metric.outlier_share_pct ?? '—'} vs {metric.non_outlier_share_pct ?? '—'}
+                  </strong>
+                </div>
+                <div>
+                  <span className="text-[var(--text-muted)] text-[11px]">Separation (Cohen&apos;s d):</span>{' '}
+                  <strong className="text-[var(--text)] font-mono font-semibold tabular-nums">
+                    {metric.effect_ratio ?? '—'}
+                  </strong>
+                </div>
+              </>
+            )}
+          </>
+        )}
+
+        {type === 'predictive_signal' && (
+          <>
+            <div>
+              <span className="text-[var(--text-muted)] text-[11px]">Single-feature signal:</span>{' '}
+              <strong className="text-[var(--signal-teal)] font-mono font-bold tabular-nums">
+                {typeof metric.signal_strength === 'number'
+                  ? `${(metric.signal_strength * 100).toLocaleString(undefined, {
+                      maximumFractionDigits: 1,
+                    })}%`
+                  : '—'}
+              </strong>
+              <span className="ml-1 text-[10px] text-[var(--text-muted)]">
+                {metric.signal_metric === 'r_squared'
+                  ? '(R²)'
+                  : metric.signal_metric === 'eta_squared'
+                  ? '(η²)'
+                  : metric.signal_metric === 'cramers_v_squared'
+                  ? '(Cramér’s V²)'
+                  : ''}
+              </span>
+            </div>
+            <div>
+              <span className="text-[var(--text-muted)] text-[11px]">Predictor:</span>{' '}
+              <strong className="text-[var(--text)] font-semibold">
+                {metric.predictor_column ?? columns?.[1] ?? '—'}
+              </strong>
+            </div>
+            <div>
+              <span className="text-[var(--text-muted)] text-[11px]">Outcome:</span>{' '}
+              <strong className="text-[var(--text)] font-semibold">
+                {metric.target_column ?? columns?.[0] ?? '—'}
+              </strong>
+            </div>
+            {metric.accuracy_lift_pct !== null && metric.accuracy_lift_pct !== undefined && (
+              <div>
+                <span className="text-[var(--text-muted)] text-[11px]">Simple rule lift:</span>{' '}
+                <strong className="text-[var(--text)] font-mono font-semibold tabular-nums">
+                  +{metric.accuracy_lift_pct} percentage points
+                </strong>
+              </div>
+            )}
           </>
         )}
       </div>
@@ -578,9 +772,9 @@ export const DiscoveryCard: React.FC<DiscoveryCardProps> = ({
           {rank_reason && (
             <p className="text-[11px] text-[var(--text-muted)] pt-1">
               <span className="font-mono uppercase text-[9px] tracking-wider text-[var(--text-muted)] mr-1.5">
-                Ranking:
+                Why it ranks here:
               </span>
-              <span>{rank_reason}</span>
+              <span>{readableRankReason}</span>
             </p>
           )}
         </div>
@@ -602,7 +796,7 @@ export const DiscoveryCard: React.FC<DiscoveryCardProps> = ({
                 <ChevronDown className="h-3.5 w-3.5" />
               )}
               <span>
-                {isEvidenceExpanded ? 'Hide technical evidence' : 'Inspect technical evidence'}
+                {isEvidenceExpanded ? 'Hide Python evidence' : 'Python evidence & ranking'}
               </span>
             </button>
 
@@ -646,19 +840,22 @@ export const DiscoveryCard: React.FC<DiscoveryCardProps> = ({
               className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1 text-xs font-semibold text-[var(--accent)] hover:bg-[var(--accent-soft)] transition-colors cursor-pointer"
             >
               <Sparkles className="h-3 w-3" />
-              <span>{isInvestigateOpen ? 'Close investigation' : 'Investigate this finding'}</span>
+              <span>{isInvestigateOpen ? 'Close follow-up' : 'Optional deeper check'}</span>
             </button>
           )}
         </div>
 
         {isInvestigateOpen && datasetId && (
           <div className="mt-3 rounded-xl border border-brand-200 bg-[var(--accent-soft)]/30 p-3.5 text-xs space-y-3">
+            <p className="text-[11px] text-[var(--text-muted)]">
+              The report is complete without this step. Ask a follow-up only if you want to explore further.
+            </p>
             {/* Multi-turn conversation thread */}
             {investigateHistory.map((entry, hIdx) => (
               <div key={hIdx} className="space-y-2">
                 <div className="text-[11px] font-medium text-[var(--text-muted)] bg-[var(--surface)]/75 border border-[var(--border)] rounded-lg px-3 py-1.5">
                   <span className="font-mono uppercase text-[9px] text-[var(--accent)] mr-1.5">
-                    Question:
+                    Deep check:
                   </span>
                   {entry.question}
                 </div>
@@ -735,13 +932,13 @@ export const DiscoveryCard: React.FC<DiscoveryCardProps> = ({
               className="flex flex-col sm:flex-row gap-2"
             >
               <label htmlFor={`investigate-${id}`} className="sr-only">
-                Follow-up question for {title}
+                Optional follow-up for {title}
               </label>
               <input
                 id={`investigate-${id}`}
                 type="text"
                 value={investigatePrompt}
-                placeholder="Ask a follow-up question about this finding…"
+                placeholder="Optional: compare a subgroup or check a possible confounder…"
                 onChange={(e) => setInvestigatePrompt(e.target.value)}
                 disabled={isInvestigating}
                 className="flex-1 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-xs text-[var(--text)] placeholder:text-[var(--text-muted)]"
@@ -752,7 +949,7 @@ export const DiscoveryCard: React.FC<DiscoveryCardProps> = ({
                 className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-[var(--accent)] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#0748cc] disabled:opacity-50 cursor-pointer shrink-0"
               >
                 <Send className="h-3 w-3" />
-                <span>{isInvestigating ? 'Analyzing…' : 'Ask follow-up'}</span>
+                <span>{isInvestigating ? 'Analyzing…' : 'Run check'}</span>
               </button>
             </form>
           </div>

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { RefreshCw, Download, Check, Printer } from 'lucide-react';
 import type { DiscoveryResponse } from '../api/types';
 import { DiscoveryCard } from './DiscoveryCard';
@@ -14,6 +14,15 @@ interface DiscoveryReportViewProps {
 }
 
 const DEPTH_OPTIONS = [5, 8, 10, 12, 15];
+const REPORT_TIP_STORAGE_KEY = 'datapilot_report_reading_tip_seen_v1';
+
+function hasSeenReportTip() {
+  try {
+    return Boolean(localStorage.getItem(REPORT_TIP_STORAGE_KEY));
+  } catch {
+    return false;
+  }
+}
 
 export const DiscoveryReportView: React.FC<DiscoveryReportViewProps> = ({
   report,
@@ -25,8 +34,18 @@ export const DiscoveryReportView: React.FC<DiscoveryReportViewProps> = ({
 }) => {
   const [selectedFilter, setSelectedFilter] = useState<string>('all');
   const [exportToastVisible, setExportToastVisible] = useState(false);
+  const [showReportTip, setShowReportTip] = useState(() => !hasSeenReportTip());
 
   const { filename, executive_summary, summary, findings } = report;
+
+  useEffect(() => {
+    if (!showReportTip || findings.length === 0) return;
+    try {
+      localStorage.setItem(REPORT_TIP_STORAGE_KEY, 'true');
+    } catch {
+      // The tip remains visible when browser storage is unavailable.
+    }
+  }, [findings.length, showReportTip]);
 
   const categories = [
     { id: 'all', label: 'All Findings', count: findings.length },
@@ -44,22 +63,30 @@ export const DiscoveryReportView: React.FC<DiscoveryReportViewProps> = ({
     },
     {
       id: 'pattern',
-      label: 'Patterns & Trends',
+      label: 'Cycles & Interactions',
       count: findings.filter(
-        (f) => f.type === 'time_pattern' || f.type === 'trend_change' || f.type === 'interaction'
+        (f) => f.type === 'time_pattern' || f.type === 'interaction'
       ).length,
     },
     {
+      id: 'trends',
+      label: 'Trends & Shifts',
+      count: findings.filter((f) => f.type === 'trend_change').length,
+    },
+    {
+      id: 'outliers',
+      label: 'Outlier Drivers',
+      count: findings.filter((f) => f.type === 'outlier_drivers').length,
+    },
+    {
       id: 'predictive',
-      label: 'Predictive',
+      label: 'Predictive Signals',
       count: findings.filter((f) => f.type === 'predictive_signal').length,
     },
     {
       id: 'quality',
-      label: 'Quality & Outliers',
-      count: findings.filter(
-        (f) => f.type === 'data_quality' || f.type === 'outlier_drivers' || f.type === 'anomaly'
-      ).length,
+      label: 'Data Quality',
+      count: findings.filter((f) => f.type === 'data_quality' || f.type === 'anomaly').length,
     },
   ].filter((c) => c.id === 'all' || c.count > 0);
 
@@ -73,19 +100,16 @@ export const DiscoveryReportView: React.FC<DiscoveryReportViewProps> = ({
           if (selectedFilter === 'pattern') {
             return (
               f.type === 'time_pattern' ||
-              f.type === 'trend_change' ||
               f.type === 'interaction'
             );
           }
+          if (selectedFilter === 'trends') return f.type === 'trend_change';
+          if (selectedFilter === 'outliers') return f.type === 'outlier_drivers';
           if (selectedFilter === 'predictive') {
             return f.type === 'predictive_signal';
           }
           if (selectedFilter === 'quality') {
-            return (
-              f.type === 'data_quality' ||
-              f.type === 'outlier_drivers' ||
-              f.type === 'anomaly'
-            );
+            return f.type === 'data_quality' || f.type === 'anomaly';
           }
           return f.type === selectedFilter;
         });
@@ -296,6 +320,28 @@ export const DiscoveryReportView: React.FC<DiscoveryReportViewProps> = ({
         </dl>
       </section>
 
+      {showReportTip && (
+        <aside
+          role="note"
+          className="no-print rounded-xl border border-brand-200 bg-[var(--accent-soft)]/45 px-4 py-3 text-xs text-[var(--text)] flex items-start justify-between gap-3"
+        >
+          <p className="leading-relaxed">
+            <strong className="font-semibold">How to read this report:</strong>{' '}
+            Start with the chart and highlighted Python metrics, review the analytical caution
+            before acting (associations do not prove cause), and check the open{' '}
+            <em>Python evidence &amp; ranking</em> drawer for exact formulas and rank rationale.
+          </p>
+          <button
+            type="button"
+            onClick={() => setShowReportTip(false)}
+            aria-label="Dismiss reading tip"
+            className="shrink-0 rounded px-1.5 py-0.5 text-[11px] font-mono text-[var(--text-muted)] hover:text-[var(--text)] hover:bg-[var(--surface)] transition-colors cursor-pointer"
+          >
+            Dismiss
+          </button>
+        </aside>
+      )}
+
       {/* Filter Bar */}
       {categories.length > 2 && (
         <div
@@ -336,14 +382,18 @@ export const DiscoveryReportView: React.FC<DiscoveryReportViewProps> = ({
 
       {/* Discovery Cards */}
       <div className="space-y-4">
-        {filteredFindings.map((finding, index) => (
-          <DiscoveryCard
-            key={finding.id || index}
-            finding={finding}
-            orderNumber={index + 1}
-            datasetId={report.dataset_id}
-          />
-        ))}
+        {filteredFindings.map((finding, index) => {
+          const overallIndex = findings.findIndex((item) => item.id === finding.id);
+          return (
+            <DiscoveryCard
+              key={finding.id || index}
+              finding={finding}
+              orderNumber={index + 1}
+              datasetId={report.dataset_id}
+              initiallyExpandEvidence={overallIndex >= 0 && overallIndex < 2}
+            />
+          );
+        })}
       </div>
     </div>
   );

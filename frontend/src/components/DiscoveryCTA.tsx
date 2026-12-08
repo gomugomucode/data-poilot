@@ -33,9 +33,9 @@ export const DiscoveryCTA: React.FC<DiscoveryCTAProps> = ({
           </h3>
 
           <p className="text-xs sm:text-sm text-[var(--text-muted)] leading-relaxed">
-            DataPilot will sweep across correlations, subgroup shifts, temporal cycles,
-            factor interactions, and data-quality risks—then explain each finding with
-            verified statistics.
+            DataPilot will automatically run nine deterministic sweeps—correlations, subgroups,
+            time cycles, trends &amp; regime shifts, interactions, data quality, outlier drivers,
+            and standalone predictive signals—with no questions required.
           </p>
         </div>
 

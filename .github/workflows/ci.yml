@@ -109,6 +109,40 @@ jobs:
                   if mf == 15:
                       assert recall == 1.0, f"{label} @ 15: expected 1.0, got {recall}; hits={hits}, missed={missed}"
 
+          # Verify planted signals for new sweeps (trend_change, outlier_drivers, predictive_signal)
+          with open("ground_truth_new_sweeps.json", encoding="utf-8") as f:
+              new_truth = json.load(f)
+          new_decoys = set(new_truth["decoy_columns"])
+
+          for label, seed in (("new_sweeps_seed42", 42), ("new_sweeps_seed7", 7)):
+              df_ns = generate_demo_data.build_new_sweeps(1200, seed)
+              up = client.post("/api/v1/datasets/upload", files={"file": (f"{label}.csv", io.BytesIO(df_ns.to_csv(index=False).encode("utf-8")), "text/csv")})
+              up.raise_for_status()
+              did = up.json()["dataset_id"]
+              res = client.post("/api/v1/discovery", json={"dataset_id": did, "max_findings": 8})
+              res.raise_for_status()
+              fs = res.json()["findings"]
+
+              fp_ns = [x for x in fs if x.get("type") != "data_quality" and new_decoys & set(x.get("columns", []))]
+              hits_ns = []
+              missed_ns = []
+              for p in new_truth["planted"]:
+                  need = set(p["required_columns"])
+                  if any(x.get("type") == p["type"] and need.issubset(set(x.get("columns", []))) for x in fs):
+                      hits_ns.append(p["id"])
+                  else:
+                      missed_ns.append(f"{p['id']}:{p['name']}")
+              recall_ns = len(hits_ns) / len(new_truth["planted"])
+              summary_rows.append(
+                  f"| `{label}` | 8 | {len(fs)} | {len(hits_ns)}/{len(new_truth['planted'])} ({recall_ns:.0%}) | {len(fp_ns)} |"
+              )
+              if fp_ns or recall_ns != 1.0:
+                  failure_details.append(
+                      f"- `{label}` @ 8: hits={hits_ns}, missed={missed_ns}, fp={[f.get('id') for f in fp_ns]}"
+                  )
+              assert len(fp_ns) == 0, f"{label} @ 8: expected 0 FP, got {len(fp_ns)}"
+              assert recall_ns == 1.0, f"{label} @ 8: expected 1.0, got {recall_ns}; hits={hits_ns}, missed={missed_ns}"
+
           dataset_store.clear()
 
           summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
