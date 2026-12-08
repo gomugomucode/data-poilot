@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { RefreshCw, Download, Check } from 'lucide-react';
+import { RefreshCw, Download, Check, Printer } from 'lucide-react';
 import type { DiscoveryResponse } from '../api/types';
 import { DiscoveryCard } from './DiscoveryCard';
 import { EmptyState } from './EmptyState';
@@ -148,6 +148,16 @@ export const DiscoveryReportView: React.FC<DiscoveryReportViewProps> = ({
               <span className="inline-block text-[10px] font-mono uppercase tracking-widest text-[var(--accent)] bg-[var(--accent-soft)] px-2 py-0.5 rounded font-semibold">
                 Discovery Report
               </span>
+              {isDiscovering && (
+                <span className="no-print inline-flex items-center gap-1.5 rounded-full border border-brand-200 bg-[var(--accent-soft)] px-2.5 py-0.5 text-[10px] font-mono font-semibold text-[var(--accent)] animate-pulse">
+                  AI refining explanations…
+                </span>
+              )}
+              {summary.cached && !isDiscovering && (
+                <span className="no-print inline-flex items-center rounded-full border border-teal-200 bg-teal-50 px-2 py-0.5 text-[10px] font-mono font-semibold text-[var(--signal-teal)]">
+                  Using cached results
+                </span>
+              )}
               <span className="font-mono text-xs text-[var(--text-muted)] truncate max-w-xs sm:max-w-md">
                 {filename}
               </span>
@@ -165,8 +175,8 @@ export const DiscoveryReportView: React.FC<DiscoveryReportViewProps> = ({
             )}
           </div>
 
-          {/* Inline Depth + Re-run Controls */}
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {/* Inline Depth + Re-run + Export Controls */}
+          <div className="no-print flex flex-wrap items-center gap-2 shrink-0">
             <label htmlFor="report-depth-select" className="text-[11px] font-mono text-[var(--text-muted)]">
               Depth:
             </label>
@@ -217,6 +227,17 @@ export const DiscoveryReportView: React.FC<DiscoveryReportViewProps> = ({
                 </>
               )}
             </button>
+
+            <button
+              type="button"
+              onClick={() => window.print()}
+              disabled={isDiscovering}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-xs font-semibold text-[var(--text)] hover:bg-[var(--surface-muted)] disabled:opacity-50 disabled:cursor-not-allowed transition-colors cursor-pointer"
+              title="Print or save discovery report as PDF"
+            >
+              <Printer className="h-3.5 w-3.5 text-[var(--text-muted)]" />
+              <span>Print / PDF</span>
+            </button>
           </div>
         </div>
 
@@ -264,7 +285,7 @@ export const DiscoveryReportView: React.FC<DiscoveryReportViewProps> = ({
         <div
           role="tablist"
           aria-label="Filter findings by category"
-          className="flex items-center gap-1.5 overflow-x-auto pb-1 text-xs"
+          className="no-print flex items-center gap-1.5 overflow-x-auto pb-1 text-xs"
         >
           {categories.map((cat) => {
             const active = selectedFilter === cat.id;
@@ -304,6 +325,7 @@ export const DiscoveryReportView: React.FC<DiscoveryReportViewProps> = ({
             key={finding.id || index}
             finding={finding}
             orderNumber={index + 1}
+            datasetId={report.dataset_id}
           />
         ))}
       </div>

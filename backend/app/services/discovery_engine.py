@@ -114,7 +114,10 @@ class DiscoveryEngine:
         resp_key = (dataset_id, len(df), len(df.columns), max_findings, id(self.agent_service.provider))
         cached_resp = self._response_cache.get(resp_key)
         if cached_resp is not None:
-            return cached_resp.model_copy(deep=True)
+            cached_copy = cached_resp.model_copy(deep=True)
+            cached_copy.summary.cached = True
+            cached_copy.summary.execution_time_ms = round((time.perf_counter() - start_time) * 1000, 2)
+            return cached_copy
 
         cache_key = (dataset_id, len(df), len(df.columns))
         cached = self._candidate_cache.get(cache_key)
@@ -178,7 +181,10 @@ class DiscoveryEngine:
         cached_resp = self._response_cache.get(resp_key)
         if cached_resp is not None:
             yield ("stage", {"stage": "synthesis", "detail": "Loading cached discovery report"})
-            yield ("complete", cached_resp.model_dump())
+            cached_copy = cached_resp.model_copy(deep=True)
+            cached_copy.summary.cached = True
+            cached_copy.summary.execution_time_ms = round((time.perf_counter() - start_time) * 1000, 2)
+            yield ("complete", cached_copy.model_dump())
             return
 
         cache_key = (dataset_id, len(df), len(df.columns))
@@ -235,6 +241,28 @@ class DiscoveryEngine:
         for c in top_candidates:
             if "visualization" not in c:
                 c["visualization"] = self._build_visualization(df, c)
+
+        # Emit deterministic partial findings immediately before LLM synthesis
+        partial_target = top_candidates[:min(max_findings, len(top_candidates))]
+        partial_findings = self._deterministic_fallback_findings(partial_target)
+        partial_summary = self._build_deterministic_executive_summary(
+            filename, len(df), len(df.columns), candidates_examined, partial_findings
+        )
+        partial_response = DiscoveryResponse(
+            dataset_id=dataset_id,
+            filename=filename,
+            executive_summary=partial_summary,
+            summary=DiscoverySummary(
+                rows=len(df),
+                columns=len(df.columns),
+                candidates_examined=candidates_examined,
+                findings_returned=len(partial_findings),
+                execution_time_ms=round((time.perf_counter() - start_time) * 1000, 2),
+                cached=False,
+            ),
+            findings=partial_findings,
+        )
+        yield ("partial", partial_response.model_dump())
 
         yield ("stage", {"stage": "synthesis", "detail": "Synthesizing executive summary, explanations, and cautions"})
         final_findings, exec_summary = self._synthesize_with_llm_and_summary(

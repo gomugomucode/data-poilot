@@ -29,7 +29,7 @@ export const Header: React.FC<HeaderProps> = ({
   const activeIdx = STEPS.findIndex((s) => s.id === phase);
 
   return (
-    <header className="sticky top-0 z-30 w-full border-b border-[var(--border)] bg-[var(--surface)]/95 backdrop-blur-sm">
+    <header className="no-print sticky top-0 z-30 w-full border-b border-[var(--border)] bg-[var(--surface)]/95 backdrop-blur-sm">
       <div className="mx-auto flex h-14 max-w-5xl items-center justify-between gap-4 px-4 sm:px-6">
         {/* Brand Wordmark */}
         <div className="flex items-center gap-2.5 min-w-0">

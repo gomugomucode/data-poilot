@@ -1,5 +1,5 @@
 import { API_BASE_URL, ApiError, request } from './client';
-import type { DiscoveryResponse, HealthResponse } from './types';
+import type { ChatResponse, DiscoveryResponse, HealthResponse } from './types';
 
 export async function discoverPatterns(
   datasetId: string,
@@ -17,7 +17,8 @@ export async function discoverPatterns(
 export async function discoverPatternsStream(
   datasetId: string,
   maxFindings: number = 8,
-  onStage?: (stage: string, detail?: string) => void
+  onStage?: (stage: string, detail?: string) => void,
+  onPartial?: (partial: DiscoveryResponse) => void
 ): Promise<DiscoveryResponse> {
   const endpoint = '/api/v1/discovery/stream';
   let response: Response;
@@ -72,6 +73,8 @@ export async function discoverPatternsStream(
     const parsed = JSON.parse(rawData);
     if (eventName === 'stage' && onStage) {
       onStage(parsed.stage, parsed.detail);
+    } else if (eventName === 'partial' && onPartial) {
+      onPartial(parsed as DiscoveryResponse);
     } else if (eventName === 'complete') {
       finalReport = parsed as DiscoveryResponse;
     } else if (eventName === 'error') {
@@ -97,6 +100,16 @@ export async function discoverPatternsStream(
     return discoverPatterns(datasetId, maxFindings);
   }
   return finalReport;
+}
+
+export async function investigateFinding(
+  datasetId: string,
+  question: string
+): Promise<ChatResponse> {
+  return request<ChatResponse>(`/api/v1/datasets/${encodeURIComponent(datasetId)}/chat`, {
+    method: 'POST',
+    body: JSON.stringify({ question }),
+  });
 }
 
 export async function checkHealth(): Promise<HealthResponse> {

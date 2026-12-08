@@ -56,6 +56,21 @@
     }
   }
 
+  @media print {
+    body {
+      background: #ffffff !important;
+      color: #15171a !important;
+    }
+    .no-print {
+      display: none !important;
+    }
+    article {
+      break-inside: avoid;
+      box-shadow: none !important;
+      border-color: #d4cfc4 !important;
+    }
+  }
+
   /* Custom subtle scrollbar */
   ::-webkit-scrollbar {
     width: 6px;

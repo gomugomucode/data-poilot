@@ -73,6 +73,23 @@ export interface DiscoverySummary {
   candidates_examined: number;
   findings_returned: number;
   execution_time_ms: number;
+  cached?: boolean;
+}
+
+export interface ToolTraceItem {
+  tool_name: string;
+  parameters: Record<string, any>;
+  success: boolean;
+  summary?: string | null;
+  data?: unknown;
+}
+
+export interface ChatResponse {
+  dataset_id: string;
+  question: string;
+  answer: string;
+  tool_trace: ToolTraceItem[];
+  suggested_charts: Record<string, any>[];
 }
 
 export interface DiscoveryRequest {

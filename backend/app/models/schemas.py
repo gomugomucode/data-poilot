@@ -107,6 +107,7 @@ class DiscoverySummary(BaseModel):
     candidates_examined: int
     findings_returned: int
     execution_time_ms: float = 0.0
+    cached: bool = False
 
 class DiscoveryRequest(BaseModel):
     dataset_id: str

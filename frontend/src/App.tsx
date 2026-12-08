@@ -30,6 +30,7 @@ export function App() {
   // Discovery state (8–12 recommended sweet spot)
   const [maxFindings, setMaxFindings] = useState<number>(8);
   const [discoveryReport, setDiscoveryReport] = useState<DiscoveryResponse | null>(null);
+  const [isSynthesizing, setIsSynthesizing] = useState<boolean>(false);
   const [activeStageId, setActiveStageId] = useState<string | null>(null);
   const [stageDetail, setStageDetail] = useState<string | null>(null);
 
@@ -94,6 +95,7 @@ export function App() {
     if (!dataset) return;
 
     setGeneralError(null);
+    setIsSynthesizing(false);
     setActiveStageId('structure');
     setStageDetail(null);
     setStep('discovering');
@@ -105,11 +107,18 @@ export function App() {
         (stage, detail) => {
           setActiveStageId(stage);
           if (detail) setStageDetail(detail);
+        },
+        (partial) => {
+          setDiscoveryReport(partial);
+          setIsSynthesizing(true);
+          setStep('complete');
         }
       );
       setDiscoveryReport(report);
+      setIsSynthesizing(false);
       setStep('complete');
     } catch (err: any) {
+      setIsSynthesizing(false);
       setStep('error');
       setGeneralError(
         err.message ||
@@ -204,7 +213,7 @@ export function App() {
             <DiscoveryReportView
               report={discoveryReport}
               maxFindings={maxFindings}
-              isDiscovering={false}
+              isDiscovering={isSynthesizing}
               onMaxFindingsChange={setMaxFindings}
               onRunAgain={(count) => handleDiscover(count)}
               onReset={handleReset}
@@ -237,7 +246,7 @@ export function App() {
       </main>
 
       {/* Footer */}
-      <footer className="w-full border-t border-[var(--border)] py-4 text-xs text-[var(--text-muted)] bg-[var(--surface)]">
+      <footer className="no-print w-full border-t border-[var(--border)] py-4 text-xs text-[var(--text-muted)] bg-[var(--surface)]">
         <div className="max-w-5xl mx-auto px-4 sm:px-6 flex flex-col sm:flex-row items-center justify-between gap-1 text-[11px]">
           <span>DataPilot — Questionless AI Dataset Discovery</span>
           <span className="font-mono text-[var(--text-muted)]">

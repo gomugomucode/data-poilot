@@ -575,6 +575,8 @@ def test_executive_summary_and_response_cache(discovery_df):
 
     assert r1.executive_summary is not None
     assert "Customer age correlates strongly" in r1.executive_summary
+    assert r1.summary.cached is False
+    assert r2.summary.cached is True
     assert mock_provider.generate_text.call_count == 1
     assert r2.findings == r1.findings
 

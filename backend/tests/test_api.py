@@ -198,8 +198,14 @@ def test_discovery_stream_sse_endpoint():
     assert "text/event-stream" in res.headers["content-type"]
     body = res.text
     assert "event: stage" in body
+    assert "event: partial" in body
     assert "event: complete" in body
     assert dataset_id in body
+
+    # Second stream request at same depth returns cached: true
+    res_cached = client.post("/api/v1/discovery/stream", json={"dataset_id": dataset_id, "max_findings": 5})
+    assert res_cached.status_code == 200
+    assert '"cached": true' in res_cached.text
 
 
 
