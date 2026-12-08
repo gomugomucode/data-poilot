@@ -100,7 +100,7 @@ data-pilot/
 │   │   ├── tools/               # Modular analytical tools
 │   │   ├── config.py            # Pydantic Settings & environment variables
 │   │   └── main.py              # FastAPI app initialization & CORS middleware
-│   ├── tests/                   # 58 pytest unit & integration tests
+│   ├── tests/                   # 60 pytest unit & integration tests
 │   └── requirements.txt
 ├── frontend/
 │   ├── src/
@@ -165,7 +165,7 @@ Open `http://localhost:5173`. Vite proxies `/api` and `/health` requests to `htt
 ## Testing & Verification
 
 ```powershell
-# Backend tests (58 tests):
+# Backend tests (60 tests):
 backend\venv\Scripts\python.exe -m pytest backend/tests -v
 
 # Discovery benchmark (from sample_data/):

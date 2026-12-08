@@ -1,3 +1,4 @@
+import copy
 import json
 import math
 import re
@@ -43,6 +44,7 @@ class DiscoveryEngine:
 
     def __init__(self, agent_service=None):
         self.agent_service = agent_service or ai_agent
+        self._candidate_cache: dict[tuple[str, int, int], tuple[int, list[dict[str, Any]]]] = {}
 
     def discover(self, dataset_id: str, max_findings: int = 5) -> DiscoveryResponse:
         """Executes questionless discovery workflow:
@@ -57,49 +59,64 @@ class DiscoveryEngine:
         meta = dataset_store.get_metadata(dataset_id) or {}
         filename = meta.get("filename", "dataset.csv")
 
-        # 1. Detect duplicate columns once before sweeps, then classify remaining columns
-        duplicate_copies, duplicate_pairs = self._detect_duplicate_columns(df)
-        numeric_cols, categorical_cols, datetime_cols = self._classify_columns(df, exclude_cols=duplicate_copies)
-
-        # 2. Generate candidate findings across all discovery categories
-        candidates: list[dict[str, Any]] = []
-
-        # Category 1: Numeric Correlations
-        candidates.extend(self._discover_correlations(df, numeric_cols))
-
-        # Category 2: Group Differences
-        candidates.extend(self._discover_group_differences(df, categorical_cols, numeric_cols))
-
-        # Category 3: Category x Numeric Relationships
-        candidates.extend(self._discover_category_numeric_relationships(df, categorical_cols, numeric_cols))
-
-        # Category 4: Time Patterns
-        if datetime_cols:
-            candidates.extend(self._discover_time_patterns(df, datetime_cols, numeric_cols))
-
-        # Category 5: Possible Interactions
-        candidates.extend(self._discover_interactions(df, categorical_cols, numeric_cols))
-
-        # Category 6: Data Quality Discoveries
-        candidates.extend(
-            self._discover_data_quality(
-                df,
-                numeric_cols,
-                exclude_cols=duplicate_copies,
-                duplicate_pairs=duplicate_pairs,
-            )
-        )
-
-        candidates_examined = len(candidates)
-
-        # 3. Deterministic Ranking & Redundancy Filtering (BEFORE LLM)
-        ranked_candidates = self._rank_candidates(candidates)
+        cache_key = (dataset_id, len(df), len(df.columns))
+        cached = self._candidate_cache.get(cache_key)
         pool_size = max(25, max_findings)
-        top_candidates = ranked_candidates[:pool_size]  # Pool for visualization & reasoning layer
 
-        # Build verified, bounded visualizations deterministically from raw dataset
+        if cached is not None:
+            candidates_examined, cached_ranked = cached
+            ranked_candidates = copy.deepcopy(cached_ranked)
+        else:
+            # 1. Detect duplicate columns once before sweeps, then classify remaining columns
+            duplicate_copies, duplicate_pairs = self._detect_duplicate_columns(df)
+            numeric_cols, categorical_cols, datetime_cols = self._classify_columns(df, exclude_cols=duplicate_copies)
+
+            # 2. Generate candidate findings across all discovery categories
+            candidates: list[dict[str, Any]] = []
+
+            # Category 1: Numeric Correlations
+            candidates.extend(self._discover_correlations(df, numeric_cols))
+
+            # Category 2: Group Differences
+            candidates.extend(self._discover_group_differences(df, categorical_cols, numeric_cols))
+
+            # Category 3: Category x Numeric Relationships
+            candidates.extend(self._discover_category_numeric_relationships(df, categorical_cols, numeric_cols))
+
+            # Category 4: Time Patterns
+            if datetime_cols:
+                candidates.extend(self._discover_time_patterns(df, datetime_cols, numeric_cols))
+
+            # Category 5: Possible Interactions
+            candidates.extend(self._discover_interactions(df, categorical_cols, numeric_cols))
+
+            # Category 6: Data Quality Discoveries
+            candidates.extend(
+                self._discover_data_quality(
+                    df,
+                    numeric_cols,
+                    exclude_cols=duplicate_copies,
+                    duplicate_pairs=duplicate_pairs,
+                )
+            )
+
+            candidates_examined = len(candidates)
+
+            # 3. Deterministic Ranking & Redundancy Filtering (BEFORE LLM)
+            ranked_candidates = self._rank_candidates(candidates)
+
+            # Build verified, bounded visualizations for top pool once and cache
+            for c in ranked_candidates[:pool_size]:
+                c["visualization"] = self._build_visualization(df, c)
+
+            if len(self._candidate_cache) >= 32:
+                self._candidate_cache.clear()
+            self._candidate_cache[cache_key] = (candidates_examined, copy.deepcopy(ranked_candidates))
+
+        top_candidates = ranked_candidates[:pool_size]  # Pool for visualization & reasoning layer
         for c in top_candidates:
-            c["visualization"] = self._build_visualization(df, c)
+            if "visualization" not in c:
+                c["visualization"] = self._build_visualization(df, c)
 
         # 4. LLM Ranking & Explanation with Candidate-ID Validation & Safe Fallback
         final_findings = self._synthesize_with_llm(
@@ -337,7 +354,10 @@ class DiscoveryEngine:
                     "p_value_adjusted": round(q_val, 5),
                     "direction": direction,
                     "strength": strength,
-                    "description": f"Across {sample_size:,} records, {col_a} {verb} {col_b} (r = {r:.2f}, p < {max(0.001, p_val):.3f}).",
+                    "description": (
+                        f"Across {sample_size:,} paired records, {col_a} {verb} {col_b} "
+                        f"(r = {r:.2f}, raw p = {p_val:.4f}, FDR-adjusted q = {q_val:.4f})."
+                    ),
                 },
                 "explanation": f"{col_a} shows a statistically significant {strength.lower()} {direction.lower()} association with {col_b} in this dataset.",
                 "caution": f"This correlation indicates statistical association in this sample, but does not establish that {col_a} causes changes in {col_b}.",
@@ -411,6 +431,10 @@ class DiscoveryEngine:
                                 "percentage_difference": round(pct_diff, 1),
                                 "group_size": int(grp_count),
                                 "total_sample": len(sub_df),
+                                "description": (
+                                    f"Subgroup '{group_val}' (n = {int(grp_count):,}) has mean {grp_mean:.2f} "
+                                    f"versus the overall mean {overall_mean:.2f} (Δ = {pct_diff:+.1f}%)."
+                                ),
                             },
                             "explanation": f"Records where {cat_col} is '{group_val}' average {abs(pct_diff):.1f}% {direction_word} {num_col} compared to the overall population mean.",
                             "caution": f"Group variations for '{group_val}' may be influenced by external confounders or subgroup selection factors.",
@@ -480,6 +504,11 @@ class DiscoveryEngine:
                             "group_breakdown": breakdown,
                             "max_difference": round(spread, 2),
                             "standard_deviation": round(overall_std, 2),
+                            "description": (
+                                f"Average {num_col} ranges from {float(group_means.min()):.2f} to "
+                                f"{float(group_means.max()):.2f} across {len(valid_groups)} categories of "
+                                f"{cat_col} (spread = {spread:.2f}, {relative_spread:.2f}× overall σ)."
+                            ),
                         },
                         "explanation": f"Average {num_col} shifts considerably across categories of {cat_col}, showing a maximum group difference of {spread:.2f}.",
                         "caution": "Categorical distributions may reflect operational segmentation rather than direct structural drivers.",
@@ -573,6 +602,10 @@ class DiscoveryEngine:
                                 "peak": {"segment": peak_seg, "mean": round(peak_val, 2)},
                                 "trough": {"segment": low_seg, "mean": round(low_val, 2)},
                                 "segment_means": {str(k): round(float(v), 2) for k, v in means.items()},
+                                "description": (
+                                    f"{num_col} peaks at {peak_seg} (mean {peak_val:.2f}) and troughs at "
+                                    f"{low_seg} (mean {low_val:.2f}), a {pct_spread:.1f}% cyclical swing across {dim_name}."
+                                ),
                             },
                             "explanation": f"{num_col} exhibits cyclical differences across {dim_name.replace('_', ' ')}, peaking at '{peak_seg}' ({peak_val:.2f}) and dipping at '{low_seg}' ({low_val:.2f}).",
                             "caution": "Time-based patterns can be sensitive to reporting schedules, holidays, or seasonal artifacts.",
@@ -656,6 +689,10 @@ class DiscoveryEngine:
                                 "factors": [c1, c2],
                                 "metric_column": num_col,
                                 "cells": cell_evidence,
+                                "description": (
+                                    f"The combined effect of {c1} and {c2} on {num_col} deviates from a simple "
+                                    f"additive model (max residual = {max_residual:.2f}, {interaction_ratio:.2f}× overall σ)."
+                                ),
                             },
                             "explanation": f"The relationship between {c1} and {num_col} varies depending on {c2}, departing from a simple additive pattern.",
                             "caution": "Interaction effects suggest combined influences, but require domain testing to verify underlying mechanisms.",
@@ -709,6 +746,10 @@ class DiscoveryEngine:
                         "missing_count": null_count,
                         "missing_percentage": null_pct,
                         "total_rows": total_rows,
+                        "description": (
+                            f"Column '{col}' is missing in {null_pct:.1f}% of rows "
+                            f"({null_count:,} of {total_rows:,})."
+                        ),
                     },
                     "explanation": f"Column '{col}' is missing in {null_pct}% of records ({null_count:,} out of {total_rows:,} rows).",
                     "caution": "High missingness can create survivorship bias or undermine conclusions drawn from this feature.",
@@ -724,6 +765,8 @@ class DiscoveryEngine:
             non_null = df[col].dropna()
             if len(non_null) > 0 and non_null.nunique() == 1:
                 const_val = _sanitize_val(non_null.iloc[0])
+                n_non_null = len(non_null)
+                non_null_pct = round((n_non_null / total_rows) * 100.0, 1)
                 candidates.append({
                     "id": f"dq_const_{cand_idx:03d}",
                     "type": "data_quality",
@@ -732,11 +775,19 @@ class DiscoveryEngine:
                     "metric": {
                         "unique_count": 1,
                         "constant_value": str(const_val),
+                        "non_null_rows": n_non_null,
+                        "non_null_percentage": non_null_pct,
                     },
                     "evidence": {
                         "column": col,
                         "unique_count": 1,
                         "value": const_val,
+                        "non_null_rows": n_non_null,
+                        "non_null_percentage": non_null_pct,
+                        "description": (
+                            f"Column '{col}' contains only the constant value '{const_val}' "
+                            f"across all {n_non_null:,} non-null rows ({non_null_pct:.1f}% of rows)."
+                        ),
                     },
                     "explanation": f"Column '{col}' contains only a single constant value ('{const_val}') across all non-null entries.",
                     "caution": "Constant variables carry zero variance and provide no analytical or discriminatory signal.",
@@ -756,8 +807,21 @@ class DiscoveryEngine:
                 "type": "data_quality",
                 "title": f"Possible Data Quality Issue: Identical Columns '{canonical}' & {copy_names}",
                 "columns": cols,
-                "metric": {"is_exact_duplicate": True, "duplicate_count": len(copies)},
-                "evidence": {"column_1": canonical, "duplicates": copies, "identical": True},
+                "metric": {
+                    "is_exact_duplicate": True,
+                    "duplicate_count": len(copies),
+                    "total_rows": total_rows,
+                },
+                "evidence": {
+                    "column_1": canonical,
+                    "duplicates": copies,
+                    "identical": True,
+                    "total_rows": total_rows,
+                    "description": (
+                        f"Columns '{canonical}' and {copy_names} are 100% identical "
+                        f"across all {total_rows:,} rows."
+                    ),
+                },
                 "explanation": f"Column '{canonical}' and duplicate column(s) {copy_names} have 100% identical values across all rows, indicating redundant data.",
                 "caution": "Duplicate columns add no new information and can skew rankings if not deduplicated.",
                 "importance": "high",
@@ -798,6 +862,10 @@ class DiscoveryEngine:
                                 "percentage": outlier_pct,
                                 "iqr_bounds": {"lower": round(lower, 2), "upper": round(upper, 2)},
                                 "sample_extreme_values": [_sanitize_val(v) for v in outliers.head(3)],
+                                "description": (
+                                    f"{outlier_count:,} values ({outlier_pct:.1f}%) in '{num_col}' "
+                                    f"fall outside the 3× IQR bounds [{lower:.2f}, {upper:.2f}]."
+                                ),
                             },
                             "explanation": f"Detected {outlier_count} extreme outlier observations ({outlier_pct}% of values) in '{num_col}' falling outside extreme IQR thresholds.",
                             "caution": "Extreme records may represent data entry anomalies, measurement artifacts, or valid high-impact events.",

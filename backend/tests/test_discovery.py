@@ -499,5 +499,41 @@ def test_benjamini_hochberg_filters_wide_noise():
         assert c["metric"]["p_value_adjusted"] < 0.05
 
 
+# 19. Test Every Finding Type Emits Concrete evidence["description"]
+def test_all_findings_have_concrete_evidence_description(discovery_df):
+    summary = dataset_store.add_dataset(discovery_df, filename="sales.csv")
+    engine = DiscoveryEngine()
+    response = engine.discover(summary.dataset_id, max_findings=20)
+
+    assert len(response.findings) >= 5
+    for f in response.findings:
+        desc = f.evidence.get("description")
+        assert isinstance(desc, str) and len(desc.strip()) > 10, f"Missing description on {f.id}"
+
+
+# 20. Test Candidate Pool Caching Across Depth Re-Runs
+def test_candidate_cache_reused_across_depths(discovery_df, monkeypatch):
+    summary = dataset_store.add_dataset(discovery_df, filename="sales.csv")
+    engine = DiscoveryEngine()
+
+    rank_calls = 0
+    orig_rank = engine._rank_candidates
+
+    def counting_rank(cands):
+        nonlocal rank_calls
+        rank_calls += 1
+        return orig_rank(cands)
+
+    monkeypatch.setattr(engine, "_rank_candidates", counting_rank)
+
+    res5 = engine.discover(summary.dataset_id, max_findings=5)
+    res10 = engine.discover(summary.dataset_id, max_findings=10)
+
+    assert rank_calls == 1
+    assert len(res5.findings) == 5
+    assert len(res10.findings) == 10
+
+
+
 
 

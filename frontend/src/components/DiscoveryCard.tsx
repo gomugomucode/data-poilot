@@ -56,7 +56,7 @@ export const DiscoveryCard: React.FC<DiscoveryCardProps> = ({
         };
       case 'category_numeric':
         return {
-          label: 'Category spread',
+          label: 'Category × Numeric',
           icon: GitCompare,
           badge: 'bg-teal-50 text-[var(--signal-teal)] border-teal-200',
         };
@@ -313,18 +313,68 @@ export const DiscoveryCard: React.FC<DiscoveryCardProps> = ({
         )}
 
         {type === 'data_quality' && (
-          <div>
-            <span className="text-[var(--text-muted)] text-[11px]">Audit signal:</span>{' '}
-            <strong className="text-[var(--signal-amber)] font-semibold">
-              {metric.missing_percentage
-                ? `${metric.missing_percentage}% Missing values`
-                : metric.is_exact_duplicate
-                ? '100% Identical duplicate columns'
-                : metric.unique_count === 1
-                ? 'Constant column (zero variance)'
-                : `${metric.outlier_count ?? ''} Extreme outliers (${metric.outlier_percentage ?? ''}%)`}
-            </strong>
-          </div>
+          <>
+            <div>
+              <span className="text-[var(--text-muted)] text-[11px]">Audit signal:</span>{' '}
+              <strong className="text-[var(--signal-amber)] font-semibold">
+                {metric.missing_percentage !== undefined
+                  ? `${metric.missing_percentage}% Missing`
+                  : metric.is_exact_duplicate
+                  ? '100% Identical Columns'
+                  : metric.unique_count === 1
+                  ? 'Constant Column'
+                  : 'Extreme Outliers (3× IQR)'}
+              </strong>
+            </div>
+
+            {metric.missing_rows !== undefined && metric.total_rows !== undefined && (
+              <div>
+                <span className="text-[var(--text-muted)] text-[11px]">Affected:</span>{' '}
+                <span className="text-[var(--text)] font-mono tabular-nums">
+                  {Number(metric.missing_rows).toLocaleString()} /{' '}
+                  {Number(metric.total_rows).toLocaleString()} rows
+                </span>
+              </div>
+            )}
+
+            {metric.constant_value !== undefined && (
+              <>
+                <div>
+                  <span className="text-[var(--text-muted)] text-[11px]">Value:</span>{' '}
+                  <span className="text-[var(--text)] font-mono font-semibold">
+                    &lsquo;{metric.constant_value}&rsquo;
+                  </span>
+                </div>
+                {metric.non_null_percentage !== undefined && (
+                  <div>
+                    <span className="text-[var(--text-muted)] text-[11px]">Non-null:</span>{' '}
+                    <span className="text-[var(--text)] font-mono tabular-nums">
+                      {metric.non_null_percentage}%
+                    </span>
+                  </div>
+                )}
+              </>
+            )}
+
+            {metric.is_exact_duplicate && (
+              <div>
+                <span className="text-[var(--text-muted)] text-[11px]">Copies:</span>{' '}
+                <span className="text-[var(--text)] font-mono tabular-nums">
+                  {metric.duplicate_count ?? 1}
+                  {metric.total_rows ? ` (${Number(metric.total_rows).toLocaleString()} rows)` : ''}
+                </span>
+              </div>
+            )}
+
+            {metric.outlier_count !== undefined && (
+              <div>
+                <span className="text-[var(--text-muted)] text-[11px]">Count:</span>{' '}
+                <span className="text-[var(--text)] font-mono tabular-nums">
+                  {Number(metric.outlier_count).toLocaleString()} ({metric.outlier_percentage}%)
+                </span>
+              </div>
+            )}
+          </>
         )}
 
         {type === 'category_numeric' && (
