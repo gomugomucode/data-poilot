@@ -25,7 +25,7 @@
   }
 
   h1, h2, h3 {
-    @apply font-display;
+    font-family: 'Space Grotesk', 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
   }
 
   .tabular-nums {
